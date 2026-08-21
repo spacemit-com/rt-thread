@@ -1164,6 +1164,25 @@ rt_err_t rt_pic_init(void)
     return err;
 }
 
+/*
+ * rt_pic_cpu_online - per-CPU interrupt controller bring-up
+ *
+ * Mirrors Linux cpuhp CPUHP_AP_IRQ_*_STARTING callbacks.
+ * Called on every CPU as it comes online (boot CPU included).
+ * Each PIC driver registers irq_cpu_online in its ops to perform
+ * per-CPU hardware setup (e.g. IMSIC EIDELIVERY/EITHRESHOLD CSRs).
+ */
+void rt_pic_cpu_online(void)
+{
+    struct rt_pic *pic;
+
+    rt_list_for_each_entry(pic, &_pic_nodes, list)
+    {
+        if (pic->ops->irq_cpu_online)
+            pic->ops->irq_cpu_online(pic);
+    }
+}
+
 #if defined(RT_USING_CONSOLE) && defined(RT_USING_MSH)
 static int list_irq(int argc, char**argv)
 {

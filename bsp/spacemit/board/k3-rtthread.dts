@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * SpacemiT K3 RT-Thread Smart device tree source
+ *
+ * Minimal DTS for RT-Thread Smart v5.2.2 on SpacemiT K3 (4x X100 cores).
+ * Contains only what RT-Thread OFW actually uses:
+ *   - /cpus  (required by rt_fdt_unflatten)
+ *   - /memory
+ *   - UART0/2/3/4 (intel,xscale-uart compatible)
+ *   - APLIC supervisor domain
+ *   - IMSIC
+ *
+ * Hardware parameters taken from:
+ *   linux-6.18/arch/riscv/boot/dts/spacemit/k3.dtsi
+ *   linux-6.18/arch/riscv/boot/dts/spacemit/k3-cpus.dtsi
+ */
+
+/dts-v1/;
+
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	compatible = "spacemit,k3";
+	model = "SpacemiT K3";
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart2;
+		serial2 = &uart3;
+		serial3 = &uart4;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	/*
+	 * K3 DRAM starts at PA 0x100000000 (4 GiB mark).
+	 * Report 2 GiB so we stay well within 32-bit-offset reach of the
+	 * kernel image at 0x100200000.  Adjust if your board has more RAM
+	 * and the RT-Thread page allocator needs it.
+	 */
+	memory@100000000 {
+		device_type = "memory";
+		reg = <0x1 0x00000000  0x0 0x80000000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		timebase-frequency = <24000000>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "spacemit,x100", "riscv";
+			reg = <0>;
+			status = "okay";
+			riscv,isa = "rv64imafdcvh";
+			riscv,isa-base = "rv64i";
+			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "v", "h",
+					"zicbom", "zicboz", "zicntr", "zicond", "zicsr",
+					"zifencei", "zihintpause", "zihpm", "zfh", "zfhmin",
+					"zba", "zbb", "zbc", "zbs", "zkt", "zvbb", "zvbc",
+					"zvfh", "zvfhmin", "zvkb", "zvkg", "zvkn", "zvknc",
+					"zvkned", "zvkng", "zvknha", "zvknhb", "zvks",
+					"zvksc", "zvksed", "zvksh", "zvksg", "zvkt", "ssaia",
+					"sscofpmf", "sstc", "svinval", "svnapot", "svpbmt",
+					"smstateen";
+			riscv,cbom-block-size = <64>;
+			riscv,cboz-block-size = <64>;
+			i-cache-block-size = <64>;
+			i-cache-size = <65536>;
+			i-cache-sets = <256>;
+			d-cache-block-size = <64>;
+			d-cache-size = <65536>;
+			d-cache-sets = <256>;
+			mmu-type = "riscv,sv39";
+
+			cpu0_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "spacemit,x100", "riscv";
+			reg = <1>;
+			status = "okay";
+			riscv,isa = "rv64imafdcvh";
+			riscv,isa-base = "rv64i";
+			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "v", "h",
+					"zicbom", "zicboz", "zicntr", "zicond", "zicsr",
+					"zifencei", "zihintpause", "zihpm", "zfh", "zfhmin",
+					"zba", "zbb", "zbc", "zbs", "zkt", "zvbb", "zvbc",
+					"zvfh", "zvfhmin", "zvkb", "zvkg", "zvkn", "zvknc",
+					"zvkned", "zvkng", "zvknha", "zvknhb", "zvks",
+					"zvksc", "zvksed", "zvksh", "zvksg", "zvkt", "ssaia",
+					"sscofpmf", "sstc", "svinval", "svnapot", "svpbmt",
+					"smstateen";
+			riscv,cbom-block-size = <64>;
+			riscv,cboz-block-size = <64>;
+			i-cache-block-size = <64>;
+			i-cache-size = <65536>;
+			i-cache-sets = <256>;
+			d-cache-block-size = <64>;
+			d-cache-size = <65536>;
+			d-cache-sets = <256>;
+			mmu-type = "riscv,sv39";
+
+			cpu1_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "spacemit,x100", "riscv";
+			reg = <2>;
+			status = "okay";
+			riscv,isa = "rv64imafdcvh";
+			riscv,isa-base = "rv64i";
+			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "v", "h",
+					"zicbom", "zicboz", "zicntr", "zicond", "zicsr",
+					"zifencei", "zihintpause", "zihpm", "zfh", "zfhmin",
+					"zba", "zbb", "zbc", "zbs", "zkt", "zvbb", "zvbc",
+					"zvfh", "zvfhmin", "zvkb", "zvkg", "zvkn", "zvknc",
+					"zvkned", "zvkng", "zvknha", "zvknhb", "zvks",
+					"zvksc", "zvksed", "zvksh", "zvksg", "zvkt", "ssaia",
+					"sscofpmf", "sstc", "svinval", "svnapot", "svpbmt",
+					"smstateen";
+			riscv,cbom-block-size = <64>;
+			riscv,cboz-block-size = <64>;
+			i-cache-block-size = <64>;
+			i-cache-size = <65536>;
+			i-cache-sets = <256>;
+			d-cache-block-size = <64>;
+			d-cache-size = <65536>;
+			d-cache-sets = <256>;
+			mmu-type = "riscv,sv39";
+
+			cpu2_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "spacemit,x100", "riscv";
+			reg = <3>;
+			status = "okay";
+			riscv,isa = "rv64imafdcvh";
+			riscv,isa-base = "rv64i";
+			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "v", "h",
+					"zicbom", "zicboz", "zicntr", "zicond", "zicsr",
+					"zifencei", "zihintpause", "zihpm", "zfh", "zfhmin",
+					"zba", "zbb", "zbc", "zbs", "zkt", "zvbb", "zvbc",
+					"zvfh", "zvfhmin", "zvkb", "zvkg", "zvkn", "zvknc",
+					"zvkned", "zvkng", "zvknha", "zvknhb", "zvks",
+					"zvksc", "zvksed", "zvksh", "zvksg", "zvkt", "ssaia",
+					"sscofpmf", "sstc", "svinval", "svnapot", "svpbmt",
+					"smstateen";
+			riscv,cbom-block-size = <64>;
+			riscv,cboz-block-size = <64>;
+			i-cache-block-size = <64>;
+			i-cache-size = <65536>;
+			i-cache-sets = <256>;
+			d-cache-block-size = <64>;
+			d-cache-size = <65536>;
+			d-cache-sets = <256>;
+			mmu-type = "riscv,sv39";
+
+			cpu3_intc: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+	};
+
+	soc {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		compatible = "simple-bus";
+		ranges;
+
+		/*
+		 * CLINT — Core Local Interruptor (timer & software interrupts)
+		 */
+		clint0: clint@f1810000 {
+			compatible = "riscv,clint0";
+			interrupts-extended = <&cpu0_intc 3 &cpu0_intc 7
+				&cpu1_intc 3 &cpu1_intc 7
+				&cpu2_intc 3 &cpu2_intc 7
+				&cpu3_intc 3 &cpu3_intc 7>;
+			reg = <0x0 0xf1810000 0x0 0x00010000>;
+			clint,has-no-64bit-mmio;
+		};
+
+		/*
+		 * SIMSIC — S-mode IMSIC
+		 * Full K3 configuration: 16 harts with virtualization support
+		 * Layout matches Linux 6.18:
+		 *   - 16 harts (hart-index-bits=4, 2^4=16)
+		 *   - 64 interrupt files per hart (guest-index-bits=6, 2^6=64)
+		 *     = 1 S-mode file + 63 VS-mode files per hart
+		 *   - Region size: 16 harts × 64 files × 4KB = 4MB (0x400000)
+		 */
+		simsic: interrupt-controller@e0400000 {
+			compatible = "riscv,imsics";
+			interrupts-extended = <&cpu0_intc 9
+				&cpu1_intc 9
+				&cpu2_intc 9
+				&cpu3_intc 9>;
+			reg = <0x0 0xe0400000 0x0 0x400000>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <0>;
+			#msi-cells = <0>;
+			msi-controller;
+			riscv,num-ids = <511>;
+			riscv,num-guest-ids = <63>;
+			riscv,hart-index-bits = <4>;
+			riscv,guest-index-bits = <6>;
+		};
+
+		/*
+		 * SAPLIC — S-mode APLIC (supervisor interrupt controller)
+		 * MSI mode, writes to SIMSIC
+		 */
+		saplic: interrupt-controller@e0804000 {
+			compatible = "riscv,aplic";
+			reg = <0x0 0xe0804000 0x0 0x4000>;
+			msi-parent = <&simsic>;
+			#address-cells = <0>;
+			#interrupt-cells = <2>;
+			interrupt-controller;
+			riscv,num-sources = <512>;
+		};
+
+		/*
+		 * UART0 — default console, always enabled.
+		 * intel,xscale-uart compatible matches our drv_uart.c driver.
+		 * reg-shift=2 and reg-io-width=4 reflect the 4-byte-aligned layout.
+		 * clock-frequency is the fixed 14.7456 MHz slow_uart1_14p74 clock.
+		 */
+		uart0: serial@d4017000 {
+			compatible = "spacemit,k1-uart", "intel,xscale-uart";
+			reg = <0x0 0xd4017000  0x0 0x100>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clock-frequency = <14745600>;
+			interrupt-parent = <&saplic>;
+			interrupts = <42 4>;  /* 4 = IRQ_TYPE_LEVEL_HIGH */
+			status = "okay";
+		};
+
+		uart2: serial@d4017100 {
+			compatible = "spacemit,k1-uart", "intel,xscale-uart";
+			reg = <0x0 0xd4017100  0x0 0x100>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clock-frequency = <14745600>;
+			interrupt-parent = <&saplic>;
+			interrupts = <44 4>;
+			status = "disabled";
+		};
+
+		uart3: serial@d4017200 {
+			compatible = "spacemit,k1-uart", "intel,xscale-uart";
+			reg = <0x0 0xd4017200  0x0 0x100>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clock-frequency = <14745600>;
+			interrupt-parent = <&saplic>;
+			interrupts = <45 4>;
+			status = "disabled";
+		};
+
+		uart4: serial@d4017300 {
+			compatible = "spacemit,k1-uart", "intel,xscale-uart";
+			reg = <0x0 0xd4017300  0x0 0x100>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			clock-frequency = <14745600>;
+			interrupt-parent = <&saplic>;
+			interrupts = <46 4>;
+			status = "disabled";
+		};
+	};
+};

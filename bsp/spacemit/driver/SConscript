@@ -1,0 +1,18 @@
+from building import *
+
+cwd     = GetCurrentDir()
+src     = Glob('*.c')
+CPPPATH = [cwd]
+
+# ofw_irq.c provides a simplified rt_ofw_get_irq stub for non-PIC builds.
+# When RT_USING_PIC is enabled the full OFW IRQ infrastructure in
+# components/drivers/ofw/irq.c supersedes it.
+if GetDepend('RT_USING_PIC'):
+    src = [f for f in src if not str(f).endswith('ofw_irq.c')]
+
+if GetDepend('RT_USING_OFW'):
+    src += ['dtb.S']
+
+group = DefineGroup('Drivers', src, depend=[''], CPPPATH=CPPPATH)
+
+Return('group')

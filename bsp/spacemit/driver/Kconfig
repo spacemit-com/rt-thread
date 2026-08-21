@@ -1,0 +1,19 @@
+menu "SpacemiT K3 BSP drivers"
+
+config BSP_USING_UART0
+    bool "Enable UART0 (console, 0xd4017000)"
+    default y
+
+config BSP_USING_UART2
+    bool "Enable UART2 (0xd4017100)"
+    default n
+
+config BSP_USING_UART3
+    bool "Enable UART3 (0xd4017200)"
+    default n
+
+config BSP_USING_UART4
+    bool "Enable UART4 (0xd4017300)"
+    default n
+
+endmenu

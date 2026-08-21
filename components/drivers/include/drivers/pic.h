@@ -70,6 +70,9 @@ struct rt_pic_ops
 
     void        (*irq_send_ipi)(struct rt_pic_irq *pirq, rt_bitmap_t *cpumask);
 
+    /* Called on every CPU as it comes online (mirrors Linux cpuhp STARTING) */
+    void        (*irq_cpu_online)(struct rt_pic *pic);
+
     void        (*irq_compose_msi_msg)(struct rt_pic_irq *pirq, struct rt_pci_msi_msg *msg);
     void        (*irq_write_msi_msg)(struct rt_pic_irq *pirq, struct rt_pci_msi_msg *msg);
     int         (*irq_alloc_msi)(struct rt_pic *pic, struct rt_pci_msi_desc *msi_desc);
@@ -181,6 +184,7 @@ rt_err_t rt_pic_user_extends(struct rt_pic *pic);
 
 rt_err_t rt_pic_irq_init(void);
 rt_err_t rt_pic_irq_finit(void);
+void rt_pic_cpu_online(void);   /* call on each CPU as it comes online */
 void rt_pic_irq_enable(int irq);
 void rt_pic_irq_disable(int irq);
 void rt_pic_irq_ack(int irq);

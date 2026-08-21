@@ -1,0 +1,60 @@
+import os
+import sys
+import rtconfig
+
+from rtconfig import RTT_ROOT
+
+sys.path = sys.path + [os.path.join(RTT_ROOT, 'tools')]
+from building import *
+
+TARGET = 'rtthread.' + rtconfig.TARGET_EXT
+
+DefaultEnvironment(tools=[])
+env = Environment(tools=['mingw'],
+    AS  = rtconfig.AS,  ASFLAGS  = rtconfig.AFLAGS,
+    CC  = rtconfig.CC,  CCFLAGS  = rtconfig.CFLAGS,
+    CXX = rtconfig.CXX, CXXFLAGS = rtconfig.CXXFLAGS,
+    AR  = rtconfig.AR,  ARFLAGS  = '-rc',
+    LINK = rtconfig.LINK, LINKFLAGS = rtconfig.LFLAGS)
+env.PrependENVPath('PATH', rtconfig.EXEC_PATH)
+env['ASCOM'] = env['ASPPCOM']
+
+Export('RTT_ROOT')
+Export('rtconfig')
+
+rtconfig.CPU    = 'k3'
+rtconfig.ARCH   = 'risc-v'
+rtconfig.VENDOR = 'spacemit'
+
+objs = PrepareBuilding(env, RTT_ROOT, has_libcpu=False)
+
+stack_size = 8192
+stack_lds = open('link_stacksize.lds', 'w')
+if GetDepend('__STACKSIZE__'):
+    stack_size = GetDepend('__STACKSIZE__')
+stack_lds.write('__STACKSIZE__ = %d;\n' % stack_size)
+cpus_nr = GetDepend('RT_CPUS_NR')
+if cpus_nr and cpus_nr is not True:
+    stack_lds.write('RT_CPUS_NR = %d;\n' % int(cpus_nr))
+stack_lds.close()
+
+# Pass __STACKSIZE__ as a preprocessor define so .S files can use it with 'li'
+env['ASFLAGS'] += ' -D__STACKSIZE__=%d' % stack_size
+
+if GetDepend('RT_USING_SMART'):
+    env['LINKFLAGS'] = env['LINKFLAGS'].replace('link.lds', 'link_smart.lds')
+
+# Build device tree blob if RT_USING_OFW is enabled and DTS source exists
+if GetDepend('RT_USING_OFW'):
+    import subprocess
+    dts_path = os.path.join(os.getcwd(), 'board', 'k3-rtthread.dts')
+    dtb_path = os.path.join(os.getcwd(), 'board', 'k3-rtthread.dtb')
+    if os.path.exists(dts_path):
+        print('Compiling device tree: %s -> %s' % (dts_path, dtb_path))
+        ret = subprocess.call(['dtc', '-I', 'dts', '-O', 'dtb',
+                               '-W', 'no-unit_address_vs_reg',
+                               '-o', dtb_path, dts_path])
+        if ret != 0:
+            print('WARNING: dtc failed, DTB may be stale')
+
+DoBuilding(TARGET, objs)

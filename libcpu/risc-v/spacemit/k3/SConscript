@@ -1,0 +1,14 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = [os.path.join(cwd, 'start.c'),
+       os.path.join(cwd, 'cache.c'),
+       os.path.join(cwd, 'setup.c'),
+       os.path.join(cwd, 'interrupt.c'),
+       os.path.join(cwd, 'spinlock.c')]
+
+CPPPATH = [cwd]
+
+group = DefineGroup('libcpu', src, depend=[''], CPPPATH=CPPPATH)
+
+Return('group')

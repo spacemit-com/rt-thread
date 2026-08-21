@@ -1,0 +1,2 @@
+__STACKSIZE__ = 8192;
+RT_CPUS_NR = 4;

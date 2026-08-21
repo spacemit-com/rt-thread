@@ -28,6 +28,9 @@ if GetDepend(['RT_PIC_ARM_GIC_V3']):
 if GetDepend(['RT_PIC_ARM_GIC_V3_ITS']):
     src += ['pic-gicv3-its.c']
 
+if GetDepend(['ARCH_RISCV']):
+    src += ['pic-riscv-imsic.c', 'pic-riscv-aplic.c']
+
 group = DefineGroup('DeviceDrivers', src, depend = [''], CPPPATH = CPPPATH)
 
 Return('group')

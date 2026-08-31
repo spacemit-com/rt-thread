@@ -84,6 +84,7 @@ void rt_hw_aspace_switch(rt_aspace_t aspace)
     uint32_t hartid = rt_cpu_get_id();
     uintptr_t ptr = (uintptr_t)aspace->page_table + (uintptr_t)(hartid * ARCH_PAGE_SIZE);
     uintptr_t page_table = (uintptr_t)rt_kmem_v2p((void *)ptr);
+
 #ifndef RT_USING_SMP
     current_mmu_table = aspace->page_table;
 #else
@@ -367,12 +368,13 @@ static int rt_hw_mmu_map_percpu_early(rt_ubase_t *tbl, rt_ubase_t va, rt_ubase_t
 
     // page size 2MB
     off = (va >> level_shift) & VPN_MASK;
+
     // Step into the next level page table
     tbl = (rt_ubase_t *)((tbl[off] >> PTE_BITS) << ARCH_PAGE_SHIFT);
     level_shift -= VPN_BITS;
 
     off = (va >> level_shift) & VPN_MASK;
-    tbl[off] = ((pa >> ARCH_PAGE_SHIFT) << PTE_BITS) | MMU_MAP_K_RWCB;
+    tbl[off] = ((pa >> ARCH_PAGE_SHIFT) << PTE_BITS) | MMU_MAP_EARLY;
 
     asm volatile("sfence.vma x0, x0");
     return 0;
@@ -889,8 +891,9 @@ void rt_hw_mem_setup_early(void *pgtbl, rt_uint64_t hartid)
     /* calculate pv_offset */
     void *symb_pc;
     void *symb_linker;
-    __asm__ volatile("la %0, _start\n" : "=r"(symb_pc));
-    __asm__ volatile("la %0, _start_link_addr\n" : "=r"(symb_linker));
+    __asm__ volatile("lla %0, _start\n" : "=r"(symb_pc));
+    __asm__ volatile("lla %0, _start_link_addr\n" : "=r"(symb_linker));
+
     symb_linker = *(void **)symb_linker;
     pv_off = symb_pc - symb_linker;
     rt_kmem_pvoff_set(pv_off);
@@ -917,7 +920,7 @@ void rt_hw_mem_setup_early(void *pgtbl, rt_uint64_t hartid)
         early_pgtbl[pg_idx] = COMBINEPTE(ps, MMU_MAP_EARLY);
 
         /* relocate text region */
-        __asm__ volatile("la %0, _start\n" : "=r"(ps));
+        __asm__ volatile("lla %0, _start\n" : "=r"(ps));
         ps &= ~(L1_PAGE_SIZE - 1);
         vs = ps - pv_off;
 
@@ -940,7 +943,7 @@ void rt_hw_mem_setup_early(void *pgtbl, rt_uint64_t hartid)
 
 #if defined(RT_USING_SMP) && defined(ARCH_MM_MMU)
         // map .percpu section
-        ps = (rt_ubase_t)&__percpu_start;
+        __asm__ volatile("lla %0, __percpu_start\n" : "=r"(ps));
         vs = ps - rt_kmem_pvoff();
         size = (rt_size_t)((rt_ubase_t)&__percpu_end - (rt_ubase_t)&__percpu_start);
         /* Offset to per-CPU partition for current CPU */
@@ -955,6 +958,14 @@ void rt_hw_mem_setup_early(void *pgtbl, rt_uint64_t hartid)
             vs += L2_PAGE_SIZE;
         }
 #endif
+        /* Flush all early page tables from D-cache to memory before enabling
+         * the MMU. The hardware table walker bypasses D-cache and reads
+         * directly from physical memory, so any PTE still in cache would
+         * appear as 0x0 to the walker, causing translation faults. */
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, early_pgtbl, ARCH_PAGE_SIZE);
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, __init_page_array,
+                             (ARCH_PAGE_SIZE / sizeof(unsigned long)) * ARCH_PAGE_SIZE);
+
         /* apply new mapping */
         asm volatile("sfence.vma x0, x0");
         write_csr(satp, SATP_BASE | ((size_t)early_pgtbl >> PAGE_OFFSET_BIT));
@@ -981,6 +992,7 @@ void *rt_hw_mmu_pgtbl_create(void)
     {
         return RT_NULL;
     }
+
     rt_memcpy(mmu_table, rt_kernel_space.page_table, ARCH_PAGE_SIZE);
     rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, mmu_table, ARCH_PAGE_SIZE);
 

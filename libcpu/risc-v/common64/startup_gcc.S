@@ -31,7 +31,7 @@ _start:
         .dword 0
 1:
     /* save hartid */
-    la t0, boot_hartid                /* global varible rt_boot_hartid */
+    lla t0, boot_hartid                /* global varible rt_boot_hartid */
 #ifdef RT_USING_SMP
     lw   t2, (t0)
     li   t3, 0xdeadbeef               /* Sentinel value indicating uninitialized boot_hartid */
@@ -106,12 +106,12 @@ system_init:
 
 .option push
 .option norelax
-    la gp, __global_pointer$
+    lla gp, __global_pointer$
 .option pop
 
 #ifndef RT_USING_SMP
     /* removed SMP support here */
-    la   sp, __stack_start__
+    lla   sp, __stack_start__
     li   t0, __STACKSIZE__
     add  sp, sp, t0
 #else
@@ -122,7 +122,7 @@ system_init:
     mul  t0, t0, t1        /* t0 = hartid * __STACKSIZE__ */
 
     /* set stack pointer */
-    la   sp, __stack_start__
+    lla   sp, __stack_start__
     add  sp, sp, t0        /* sp = __stack_start__ + hartid * __STACKSIZE__ */
     add  sp, sp, t1        /* sp += __STACKSIZE__ (point to stack top) */
 
@@ -140,18 +140,16 @@ system_init:
 early_secondary_cpu_entry:
 #ifdef ARCH_MM_MMU
     // Manually manage pages in the early stage
-    la      a0, .early_page_array
+    lla      a0, .early_page_array
     call    set_free_page
-
-    la      a0, .early_tbl_page
+    lla      a0, .early_tbl_page
     mv      a1, tp
     call    rt_hw_mem_setup_early
     call    rt_kmem_pvoff
     /* a0 := pvoff  */
     beq     a0, zero, 1f
-
     /* relocate pc */
-    la      x1, _after_pc_relocation
+    lla      x1, _after_pc_relocation
     sub     x1, x1, a0
     ret
 _after_pc_relocation:

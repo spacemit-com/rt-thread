@@ -928,7 +928,7 @@ static void *_do_pages_alloc_noaff(rt_uint32_t size_bits, size_t flags)
 
 void *rt_pages_alloc(rt_uint32_t size_bits)
 {
-    return _do_pages_alloc_noaff(size_bits, 0);
+    return _do_pages_alloc_noaff(size_bits, PAGE_ANY_AVAILABLE);
 }
 
 void *rt_pages_alloc_ext(rt_uint32_t size_bits, size_t flags)

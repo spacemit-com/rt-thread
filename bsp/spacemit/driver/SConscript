@@ -10,7 +10,7 @@ CPPPATH = [cwd]
 if GetDepend('RT_USING_PIC'):
     src = [f for f in src if not str(f).endswith('ofw_irq.c')]
 
-if GetDepend('RT_USING_OFW'):
+if GetDepend('RT_USING_OFW') and GetDepend('DTB_BUILDIN_KERNEL'):
     src += ['dtb.S']
 
 group = DefineGroup('Drivers', src, depend=[''], CPPPATH=CPPPATH)

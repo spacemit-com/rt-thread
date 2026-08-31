@@ -35,3 +35,16 @@ config BOARD_SPACEMIT_K3
     select RT_USING_USER_MAIN
     select RT_USING_CACHE
     default y
+
+config DTB_BUILDIN_KERNEL
+    bool "Built-in Device Tree Blob in kernel image"
+    default y if BOARD_SPACEMIT_K3
+    help
+      This option enables embedding the Device Tree Blob (DTB)
+      directly into the kernel image at compile time.
+
+      When enabled, the DTB is compiled from DTS source and
+      included via assembly .incbin directive in driver/dtb.S.
+
+      Say Y if you want the DTB built into the kernel.
+      Say N if you want to load DTB separately at boot time.

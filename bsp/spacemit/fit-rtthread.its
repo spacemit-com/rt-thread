@@ -1,0 +1,44 @@
+/dts-v1/;
+/*
+ * K3 CoM260 SPL FIT image
+ *
+ * SPL loads all components in one shot:
+ *   0x102000000  rtthread smart Image           (~7.97 GB usable after)
+ */
+/ {
+	description = "rtthread-smart Image";
+	#address-cells = <2>;
+
+	images {
+		kernel {
+			description = "Spacemit rtthread smart Image";
+			type = "kernel";
+			os = "linux";
+			arch = "riscv";
+			compression = "none";
+			load = <0x1 0x40000000>;
+			entry = <0x1 0x40000000>;
+			data = /incbin/("rtthread.bin");
+			hash-1 { algo = "crc32"; };
+		};
+
+		fdt_1 {
+			description = "Flattened Device Tree blob for k3_smart";
+			data = /incbin/("./board/k3/k3-rtthread.dtb");
+			type = "flat_dt";
+			arch = "riscv";
+			compression = "none";
+			load = <0x1 0x28000000>;
+		};
+	};
+
+	configurations {
+		default = "rt-smart";
+
+		rt-smart {
+			description = "rtthread smart kernel";
+			kernel = "kernel";
+			fdt = "fdt_1";
+		};
+	};
+};

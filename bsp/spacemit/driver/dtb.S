@@ -11,6 +11,6 @@
     .balign 8
     .global k3_dtb_start
 k3_dtb_start:
-    .incbin "board/k3-rtthread.dtb"
+    .incbin "board/k3/k3-rtthread.dtb"
     .global k3_dtb_end
 k3_dtb_end:

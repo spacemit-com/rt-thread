@@ -30,4 +30,17 @@ config BSP_USING_SPACEMIT_CRU_PROXY
     select RT_USING_MUTEX
     default y
 
+config BSP_USING_PINCTRL
+    bool "Enable K3 pinctrl provider (MFPR, 0xd401e000)"
+    select RT_USING_PINCTRL
+    select RT_USING_MFD
+    select RT_MFD_SYSCON
+    default n
+    help
+      SpacemiT K3 pin controller (MFPR) provider, driver/pinctrl-k3.c.
+      It selects the RT-Thread pinctrl framework so that consumers can apply
+      their pinctrl-N groups (pinmux / bias-* / drive-strength) at runtime.
+      It also selects the MFD syscon driver, which owns the APBC secure
+      access window written around each IO power domain update.
+
 endmenu

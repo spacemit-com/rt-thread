@@ -1,0 +1,8 @@
+from building import *
+
+src = Glob('*.c')
+CPPPATH = [GetCurrentDir()]
+
+Return('group') if not GetDepend('BSP_USING_PINCTRL') else None
+group = DefineGroup('K3 pinctrl', src, depend=[''], CPPPATH=CPPPATH)
+Return('group')

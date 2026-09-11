@@ -10,6 +10,10 @@ CPPPATH = [cwd]
 if GetDepend('RT_USING_PIC'):
     src = [f for f in src if not str(f).endswith('ofw_irq.c')]
 
+# K3 pinctrl provider is maintained in its own subdirectory.
+if GetDepend('RT_USING_PINCTRL'):
+    src += SConscript('pinctrl/SConscript')
+
 if GetDepend('RT_USING_OFW') and GetDepend('DTB_BUILDIN_KERNEL'):
     src += ['dtb.S']
 

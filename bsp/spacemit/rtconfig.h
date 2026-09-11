@@ -197,6 +197,9 @@
 #define RT_USING_PIC
 #define MAX_HANDLERS 1024
 #define RT_USING_PIN
+#define RT_USING_MFD
+#define RT_MFD_SYSCON
+#define RT_USING_PINCTRL
 #define RT_USING_KTIME
 #define RT_USING_CLK
 /* end of Device Drivers */
@@ -335,6 +338,7 @@
 /* SpacemiT K3 BSP drivers */
 
 #define BSP_USING_UART0
+#define BSP_USING_PINCTRL
 /* end of SpacemiT K3 BSP drivers */
 #define BOARD_SPACEMIT_K3
 #define RT_USING_SMART

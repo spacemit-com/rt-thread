@@ -214,6 +214,18 @@
 		compatible = "simple-bus";
 		ranges;
 
+		syscon_apbc: syscon@d4015000 {
+			compatible = "spacemit,k3-syscon-apbc", "syscon";
+			reg = <0x0 0xd4015000 0x0 0x1000>;
+		};
+
+		pinctrl: pinctrl@d401e000 {
+			compatible = "spacemit,k3-pinctrl";
+			reg = <0x0 0xd401e000 0x0 0x400>,
+			      <0x0 0xd401e800 0x0 0x34>;
+			spacemit,apbc = <&syscon_apbc 0x50>;
+		};
+
 		/*
 		 * CLINT — Core Local Interruptor (timer & software interrupts)
 		 */
@@ -451,3 +463,5 @@
 
 	};
 };
+
+#include "k3-pinctrl.dtsi"

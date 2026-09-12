@@ -12,7 +12,7 @@
 #ifndef __METAL_MUTEX__H__
 #define __METAL_MUTEX__H__
 
-#include <metal/system/@PROJECT_SYSTEM@/mutex.h>
+#include <metal/system/rtthread/mutex.h>
 
 #ifdef __cplusplus
 extern "C" {

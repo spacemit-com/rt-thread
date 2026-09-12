@@ -369,6 +369,6 @@ int metal_io_block_set(struct metal_io_region *io, unsigned long offset,
 }
 #endif
 
-#include <metal/system/@PROJECT_SYSTEM@/io.h>
+#include <metal/system/rtthread/io.h>
 
 #endif /* __METAL_IO__H__ */

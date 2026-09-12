@@ -17,7 +17,7 @@
 #elif defined(__ARMCC_VERSION)
 # include <metal/compiler/armcc/errno.h>
 #else
-# include <errno.h>
+# include <metal/system/rtthread/errno.h>
 #endif
 
 #endif /* __METAL_ERRNO__H__ */

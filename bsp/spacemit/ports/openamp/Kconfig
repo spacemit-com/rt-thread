@@ -1,0 +1,36 @@
+menuconfig BSP_USING_OPENAMP
+    bool "Enable OpenAMP (remoteproc/rpmsg with Linux host)"
+    default n
+    help
+      Enables the OpenAMP framework for AMP communication between
+      RT-Thread (remote) and a Linux host (master) via virtio/vring
+      over a shared memory region.  Requires a platform mailbox driver
+      to be provided separately for the IPC kick mechanism.
+
+if BSP_USING_OPENAMP
+
+config OPENAMP_VRING_BASE
+    hex "Shared memory base address for vring"
+    default 0x480000000
+    help
+      Physical base address of the shared memory window carved out for
+      the virtio vring descriptors and buffers.  Must match the
+      'memory-region' cell in the Linux remoteproc firmware node.
+
+config OPENAMP_VRING_SIZE
+    hex "Shared memory size for vring (bytes)"
+    default 0x200000
+    help
+      Size in bytes of the shared memory window.  Typical minimum is
+      2 MiB (0x200000) to accommodate two vrings plus their payload
+      buffers.
+
+config OPENAMP_THREAD_STACK_SIZE
+    int "OpenAMP polling thread stack size"
+    default 4096
+
+config OPENAMP_THREAD_PRIO
+    int "OpenAMP polling thread priority"
+    default 10
+
+endif

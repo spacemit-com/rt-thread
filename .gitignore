@@ -18,6 +18,7 @@ build
 Debug
 .vs
 rtthread
+!bsp/spacemit/ports/openamp/libmetal/lib/system/rtthread/
 settings
 documentation/html
 *~

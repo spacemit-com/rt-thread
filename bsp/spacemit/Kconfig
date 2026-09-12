@@ -22,6 +22,7 @@ config __STACKSIZE__
 
 source "$RTT_DIR/Kconfig"
 source "$BSP_DIR/driver/Kconfig"
+source "$BSP_DIR/ports/openamp/Kconfig"
 
 config BOARD_SPACEMIT_K3
     bool

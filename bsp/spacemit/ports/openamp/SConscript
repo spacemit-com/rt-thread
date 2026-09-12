@@ -1,0 +1,77 @@
+Import('RTT_ROOT')
+Import('rtconfig')
+from building import *
+
+cwd = GetCurrentDir()
+
+if not GetDepend('BSP_USING_OPENAMP'):
+    Return('')
+
+src = []
+CPPPATH = []
+CPPDEFINES = []
+
+# ---- libmetal core sources ----
+metal_base = cwd + '/libmetal/lib'
+metal_sys  = metal_base + '/system/rtthread'
+
+metal_core_src = [
+    metal_base + '/device.c',
+    metal_base + '/dma.c',
+    metal_base + '/init.c',
+    metal_base + '/io.c',
+    metal_base + '/irq.c',
+    metal_base + '/log.c',
+    metal_base + '/shmem.c',
+    metal_base + '/softirq.c',
+    metal_base + '/version.c',
+]
+metal_sys_src = [
+    metal_sys + '/condition.c',
+    metal_sys + '/device.c',
+    metal_sys + '/init.c',
+    metal_sys + '/io.c',
+    metal_sys + '/irq.c',
+    metal_sys + '/time.c',
+]
+src += metal_core_src + metal_sys_src
+
+# ---- open-amp sources ----
+amp_base = cwd + '/open-amp/lib'
+
+amp_src = [
+    amp_base + '/rpmsg/rpmsg.c',
+    amp_base + '/rpmsg/rpmsg_virtio.c',
+    amp_base + '/remoteproc/remoteproc.c',
+    amp_base + '/remoteproc/remoteproc_virtio.c',
+    amp_base + '/remoteproc/rsc_table_parser.c',
+    amp_base + '/virtio/virtio.c',
+    amp_base + '/virtio/virtqueue.c',
+    amp_base + '/utils/utilities.c',
+    amp_base + '/version.c',
+]
+src += amp_src
+
+# ---- K3 OpenAMP driver ----
+src += [cwd + '/../drv_openamp.c']
+
+# ---- include paths ----
+# metal_base and metal_sys contain headers (e.g. time.h) that shadow system
+# headers if exposed globally, so they go into LOCAL_CPPPATH.
+LOCAL_CPPPATH = [
+    metal_base,
+    metal_sys,
+    amp_base,
+]
+CPPPATH += [
+    amp_base + '/include',
+    cwd + '/..',       # for drv_openamp.h
+]
+
+CPPDEFINES += ['METAL_INTERNAL', 'VQ_RX_EMPTY_NOTIFY=0']
+
+group = DefineGroup('openamp', src, depend=['BSP_USING_OPENAMP'],
+                    CPPPATH=CPPPATH, LOCAL_CPPPATH=LOCAL_CPPPATH,
+                    CPPDEFINES=CPPDEFINES)
+
+Return('group')

@@ -17,33 +17,30 @@ extern "C" {
 #endif
 
 /** Library major version number. */
-#define METAL_VER_MAJOR		@PROJECT_VERSION_MAJOR@
+#define METAL_VER_MAJOR		2026
 
 /** Library minor version number. */
-#define METAL_VER_MINOR		@PROJECT_VERSION_MINOR@
+#define METAL_VER_MINOR		4
 
 /** Library patch level. */
-#define METAL_VER_PATCH		@PROJECT_VERSION_PATCH@
+#define METAL_VER_PATCH		0
 
 /** Library version string. */
-#define METAL_VER		"@PROJECT_VERSION@"
+#define METAL_VER		"2026.04.0"
 
 /** System type (linux, generic, ...). */
-#define METAL_SYSTEM		"@PROJECT_SYSTEM@"
-#define METAL_SYSTEM_@PROJECT_SYSTEM_UPPER@
+#define METAL_SYSTEM		"rtthread"
+#define METAL_SYSTEM_RTTHREAD
 
 /** Processor type (arm, x86_64, ...). */
-#define METAL_PROCESSOR		"@PROJECT_PROCESSOR@"
-#define METAL_PROCESSOR_@PROJECT_PROCESSOR_UPPER@
+#define METAL_PROCESSOR		"riscv"
+#define METAL_PROCESSOR_RISCV
 
 /** Machine type (zynq, zynqmp, ...). */
-#define METAL_MACHINE		"@PROJECT_MACHINE@"
-#define METAL_MACHINE_@PROJECT_MACHINE_UPPER@
+#define METAL_MACHINE		"generic"
+#define METAL_MACHINE_GENERIC
 
-#cmakedefine HAVE_STDATOMIC_H
-#cmakedefine HAVE_FUTEX_H
-#cmakedefine HAVE_PROCESSOR_ATOMIC_H
-#cmakedefine HAVE_PROCESSOR_CPU_H
+#define HAVE_STDATOMIC_H
 
 #ifdef __cplusplus
 }

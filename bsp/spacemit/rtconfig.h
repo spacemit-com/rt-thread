@@ -340,6 +340,7 @@
 #define BSP_USING_UART0
 #define BSP_USING_PINCTRL
 #define BSP_USING_GPIO
+#define BSP_USING_HWSPINLOCK
 /* end of SpacemiT K3 BSP drivers */
 #define BOARD_SPACEMIT_K3
 #define RT_USING_SMART

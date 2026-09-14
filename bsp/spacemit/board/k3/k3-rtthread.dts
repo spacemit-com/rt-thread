@@ -239,6 +239,14 @@
 			status = "okay";
 		};
 
+		/* Hardware spinlock block: one 32-bit lock word per id at 0x0 + 4 * id,
+		 * implemented lock count in SSTAT at 0x104. */
+		hwspinlock: hwspinlock@cac91c00 {
+			compatible = "spacemit,hwspinlock";
+			reg = <0x0 0xcac91c00 0x0 0x108>;
+			status = "okay";
+		};
+
 		/*
 		 * CLINT — Core Local Interruptor (timer & software interrupts)
 		 */

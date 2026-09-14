@@ -43,4 +43,13 @@ config BSP_USING_PINCTRL
       It also selects the MFD syscon driver, which owns the APBC secure
       access window written around each IO power domain update.
 
+config BSP_USING_GPIO
+    bool "Enable K3 GPIO controller (0xd4019000)"
+    select RT_USING_PIN
+    default n
+    help
+      SpacemiT K3 GPIO controller, driver/gpio/gpio-k3.c.
+      128 lines (four banks of 32) exposed through the RT-Thread pin framework
+      as lines 0..127, with the aggregation interrupt handled per line.
+
 endmenu

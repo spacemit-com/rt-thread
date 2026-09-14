@@ -52,4 +52,13 @@ config BSP_USING_GPIO
       128 lines (four banks of 32) exposed through the RT-Thread pin framework
       as lines 0..127, with the aggregation interrupt handled per line.
 
+config BSP_USING_HWSPINLOCK
+    bool "Enable K3 hardware spinlock"
+    depends on RT_USING_OFW
+    default n
+    help
+      SpacemiT K3 hardware spinlock provider, driver/hwspinlock/hwspinlock-k3.c.
+      It matches the "spacemit,hwspinlock" node through the platform bus, and
+      so requires the OFW device model.
+
 endmenu

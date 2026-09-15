@@ -16,4 +16,12 @@ config BSP_USING_UART4
     bool "Enable UART4 (0xd4017300)"
     default n
 
+config BSP_USING_MAILBOX
+    bool "Enable SpacemiT K3 Mailbox"
+    select RT_USING_MBOX
+    default n
+    help
+      Enable mailbox driver for inter-processor communication
+      between RT-Thread and Linux on SpacemiT K3 platform.
+
 endmenu

@@ -5,8 +5,12 @@ Import('RTT_ROOT')
 
 cwd     = GetCurrentDir()
 src     = Glob('*.c')
-# dev_pin_dm.h lives next to the pin framework implementation.
-CPPPATH = [cwd, os.path.join(RTT_ROOT, 'components/drivers/pin')]
+# dev_pin_dm.h, the IMSIC vector API and the SBI call interface live in these
+# framework/arch directories.
+CPPPATH = [cwd,
+           os.path.join(RTT_ROOT, 'components/drivers/pin'),
+           os.path.join(RTT_ROOT, 'components/drivers/pic'),
+           os.path.join(RTT_ROOT, 'libcpu/risc-v/common64')]
 
 group = DefineGroup('K3 gpio', src, depend=[''], CPPPATH=CPPPATH)
 

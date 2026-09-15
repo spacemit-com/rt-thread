@@ -231,8 +231,7 @@
 		gpio: gpio@d4019000 {
 			compatible = "spacemit,k3-gpio";
 			reg = <0x0 0xd4019000 0x0 0x800>;
-			interrupt-parent = <&saplic>;
-			interrupts = <58 4>;	/* 4 = IRQ_TYPE_LEVEL_HIGH */
+			spacemit,m-mode-gpio-dispatcher;
 			#address-cells = <0>;
 			#interrupt-cells = <2>;
 			interrupt-controller;

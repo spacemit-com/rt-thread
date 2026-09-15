@@ -19,6 +19,7 @@
 #include <rtthread.h>
 #include <ioremap.h>
 
+#include <drivers/ofw.h>
 #include <drivers/pic.h>
 #include <drivers/ofw_irq.h>
 #include <drivers/platform.h>
@@ -68,6 +69,58 @@
 #define LSR_THRE  (1u << 5)  /* TX Holding Empty   */
 
 #define DEFAULT_CLK_RATE  14745600UL
+#define K3_PINCTRL_BASE   0xd401e000UL
+#define K3_PINCTRL_SIZE   0x400UL
+
+/* RCPU-domain UART (r_uart0 @ 0xc0881000) clock/reset. RT-Thread has no
+ * clock framework here, so enable with bare writes — mirrors what ESOS
+ * rcpu1 does via ccu clk_prepare_enable chain (registers from linux
+ * include/soc/spacemit/k3-syscon.h + esos ccu-spacemit-k3.c):
+ *   syscon_mpmu        0xd4050000 + 0x1024  MPMU_ACGR:
+ *       BIT(21) = pll1_d5_491p52 gate on (491.52MHz, parent of ruart_14)
+ *   syscon_rcpu_sysctrl  0xc0880000 + 0x3C  RCPU_UART_NM_CLK_14M_CTRL:
+ *       BIT(31) = ruart_14 src gate on; N/M left at factory default
+ *       (num=1697 den=100 -> 491.52MHz*100/2/1697 = 14.48MHz, 1.8% off
+ *       14.7456, within UART tolerance — same as ESOS)
+ *   syscon_rcpu_uartctrl 0xc0881f00 + 0x00  RCPU1_UART0_CLK_RST:
+ *       BIT(0) bus gate, BIT(1) core gate on,
+ *       BIT(2) reset deassert (=0),
+ *       mux[5:4] = 0 (ruart_14), div[18:8] left at default */
+#define K3_RCPU_SYSCTRL_BASE   0xc0880000UL
+#define K3_RCPU_UARTCTRL_BASE  0xc0881f00UL
+#define K3_MPMU_BASE           0xd4050000UL
+#define MPMU_ACGR              0x1024UL
+#define RCPU_UART_NM_14M_CTRL  0x3CUL
+#define RCPU_UART0_CLK_RST     0x00UL
+
+static void k3_ruart_clk_init(void)
+{
+    volatile rt_uint32_t *nm, *clk, *mpmu;
+
+    nm   = rt_ioremap((void *)K3_RCPU_SYSCTRL_BASE, 0x1000);
+    clk  = rt_ioremap((void *)K3_RCPU_UARTCTRL_BASE, 0x100);
+    mpmu = rt_ioremap((void *)K3_MPMU_BASE, 0x2000);
+    if (!nm || !clk || !mpmu)
+    {
+        if (nm)
+            rt_iounmap(nm);
+        if (clk)
+            rt_iounmap(clk);
+        if (mpmu)
+            rt_iounmap(mpmu);
+        return;
+    }
+
+    mpmu[MPMU_ACGR / 4]          |= (1u << 21);     /* pll1_d5_491p52 gate */
+    nm[RCPU_UART_NM_14M_CTRL / 4] |= (1u << 31);    /* ruart_14 src gate */
+    clk[RCPU_UART0_CLK_RST / 4]   |= (1u << 0) | (1u << 1);   /* bus+core gate */
+    clk[RCPU_UART0_CLK_RST / 4]   &= ~(1u << 2);    /* deassert reset */
+    clk[RCPU_UART0_CLK_RST / 4]   &= ~(0x3u << 4);  /* mux = ruart_14 */
+
+    rt_iounmap(nm);
+    rt_iounmap(clk);
+    rt_iounmap(mpmu);
+}
 
 /* ------------------------------------------------------------------ */
 /* Per-instance state                                                  */
@@ -90,6 +143,38 @@ rt_inline rt_uint32_t uart_rd(struct k3_uart *u, rt_uint32_t off)
 rt_inline void uart_wr(struct k3_uart *u, rt_uint32_t off, rt_uint32_t v)
 {
     HWREG32((rt_uint8_t *)u->base + off) = v;
+}
+
+static void k3_uart_apply_pinmux(struct rt_ofw_node *np)
+{
+    void *pinctrl_base;
+    rt_ssize_t length = 0;
+    rt_uint32_t offset, value;
+    const fdt32_t *cell = RT_NULL;
+    struct rt_ofw_prop *prop;
+
+    if (!np)
+        return;
+
+    prop = rt_ofw_get_prop(np, "spacemit,pinmux", &length);
+    if (!prop || length <= 0)
+        return;
+
+    pinctrl_base = rt_ioremap((void *)K3_PINCTRL_BASE, K3_PINCTRL_SIZE);
+    if (!pinctrl_base)
+        return;
+
+    while ((cell = rt_ofw_prop_next_u32(prop, cell, &offset)))
+    {
+        cell = rt_ofw_prop_next_u32(prop, cell, &value);
+        if (!cell)
+            break;
+
+        if (offset + sizeof(rt_uint32_t) <= K3_PINCTRL_SIZE)
+            HWREG32((rt_uint8_t *)pinctrl_base + offset) = value;
+    }
+
+    rt_iounmap(pinctrl_base);
 }
 
 /* ------------------------------------------------------------------ */
@@ -157,9 +242,24 @@ static rt_err_t k3_control(struct rt_serial_device *serial, int cmd, void *arg)
 static int k3_putc(struct rt_serial_device *serial, char c)
 {
     struct k3_uart *u = serial_to_k3(serial);
+    rt_base_t level = rt_hw_interrupt_disable();   /* serialize output */
+    if (c == '\0')
+    {
+        /* skip NUL bytes (ulog buffer 0x00 padding) */
+        rt_hw_interrupt_enable(level);
+        return 1;
+    }
     while (!(uart_rd(u, OFF_LSR) & LSR_THRE))
         ;
+    if (c == '\n')
+    {
+        /* expand \n to \r\n so terminals don't misalign lines */
+        while (!(uart_rd(u, OFF_LSR) & LSR_THRE))
+            ;
+        uart_wr(u, OFF_THR, '\r');
+    }
     uart_wr(u, OFF_THR, (rt_uint8_t)c);
+    rt_hw_interrupt_enable(level);
     return 1;
 }
 
@@ -185,7 +285,26 @@ static const struct rt_uart_ops k3_uart_ops = {
 
 static void k3_uart_isr(int irqno, void *param)
 {
-    rt_hw_serial_isr((struct rt_serial_device *)param, RT_SERIAL_EVENT_RX_IND);
+    struct rt_serial_device *serial = (struct rt_serial_device *)param;
+    struct k3_uart *u = serial_to_k3(serial);
+
+    /* Standard 8250 ISR: read IIR to find the interrupt source. Only
+     * report RX_IND when receive data is actually available — otherwise
+     * an empty RBR read yields 0x00 garbage that finsh echoes back. */
+    while (!(uart_rd(u, OFF_IIR) & 0x1))   /* IIR bit0=0: interrupt pending */
+    {
+        rt_uint32_t iir = uart_rd(u, OFF_IIR);
+        switch ((iir >> 1) & 0x7)
+        {
+        case 0x2:   /* receiver data available */
+        case 0x6:   /* receiver line status (may carry data too) */
+            uart_rd(u, OFF_LSR);   /* clear line status errors */
+            rt_hw_serial_isr(serial, RT_SERIAL_EVENT_RX_IND);
+            break;
+        default:    /* THR empty / char timeout / other: ignore */
+            break;
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -221,6 +340,9 @@ static rt_err_t k3_uart_probe(struct rt_platform_device *pdev)
     if (np)
         rt_ofw_prop_read_u32(np, "clock-frequency", &clk_freq);
     u->clk = clk_freq;
+
+    k3_ruart_clk_init();          /* RCPU uart: enable clock, release reset */
+    k3_uart_apply_pinmux(np);
 
     uart_wr(u, OFF_FCR, FCR_ENABLE | FCR_CLR_RX | FCR_CLR_TX);
     uart_wr(u, OFF_IER, IER_UUE);

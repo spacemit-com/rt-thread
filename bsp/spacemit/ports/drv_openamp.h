@@ -7,24 +7,10 @@
 #ifndef DRV_OPENAMP_H
 #define DRV_OPENAMP_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
- * Called by the platform mailbox ISR when the Linux master sends a kick.
- * Implement this in the platform mailbox driver and call it from the ISR:
- *
- *   void k3_mailbox_isr(void) {
- *       rt_interrupt_enter();
- *       k3_openamp_kick_isr();
- *       rt_interrupt_leave();
- *   }
+ * The OpenAMP remote is a platform device: it is instantiated from the
+ * "spacemit,rtt-amp" node in the board DTS and probed by drv_openamp.c.
+ * There is no public C interface to declare here.
  */
-void k3_openamp_kick_isr(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* DRV_OPENAMP_H */

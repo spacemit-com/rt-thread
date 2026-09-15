@@ -10,6 +10,11 @@
 
 #include <string.h>
 #include <rtdevice.h>
+#include <drivers/ofw.h>
+#include <drivers/ofw_io.h>
+#include <drivers/platform.h>
+#include <drivers/mailbox.h>
+#include <ioremap.h>
 #include "drv_openamp.h"
 
 #include <openamp/open_amp.h>
@@ -23,23 +28,11 @@
 #define LOG_TAG "drv.openamp"
 #include <rtdbg.h>
 
-#ifndef OPENAMP_VRING_BASE
-#define OPENAMP_VRING_BASE  0x480000000UL
-#endif
-#ifndef OPENAMP_VRING_SIZE
-#define OPENAMP_VRING_SIZE  0x200000UL
-#endif
-
 #define RPMSG_CHAN_NAME     "rpmsg-k3"
 #define MAX_PAYLOAD         496
 
-/* Vring layout within the shared window */
 #define VRING_NUM_DESC      16
 #define VRING_ALIGN         0x1000U
-#define VRING0_OFFSET       0x00000000UL   /* TX: remote->host */
-#define VRING1_OFFSET       0x00008000UL   /* RX: host->remote */
-#define SHBUF_OFFSET        0x00010000UL
-#define SHBUF_SIZE          (OPENAMP_VRING_SIZE - SHBUF_OFFSET)
 
 #define VDEV_NOTIFYID       0U
 #define VRING0_NOTIFYID     0U
@@ -73,11 +66,9 @@ struct k3_resource_table {
 } METAL_PACKED_END;
 
 /*
- * Placed in .resource_table so Linux remoteproc can parse it.
- * da fields use offsets from OPENAMP_VRING_BASE; Linux fills in gfeatures
- * and status during negotiation.
+ * Resource table - filled with DTS addresses and copied to shared memory.
+ * No .resource_table section needed - we place it dynamically via ioremap.
  */
-__attribute__((section(".resource_table"), used))
 static struct k3_resource_table _rsc_table = {
     .hdr = { .ver = 1, .num = 1, .reserved = {0, 0} },
     .offset = { offsetof(struct k3_resource_table, vdev) },
@@ -92,163 +83,249 @@ static struct k3_resource_table _rsc_table = {
         .num_of_vrings = 2,
         .reserved     = {0, 0},
         .vring = {
-            /* TX: remote→host */
-            { .da = VRING0_OFFSET, .align = VRING_ALIGN,
+            /* TX: remote→host - da will be filled from DTS before copying to shared memory */
+            { .da = 0, .align = VRING_ALIGN,
               .num = VRING_NUM_DESC, .notifyid = VRING0_NOTIFYID, .reserved = 0 },
-            /* RX: host→remote */
-            { .da = VRING1_OFFSET, .align = VRING_ALIGN,
+            /* RX: host→remote - da will be filled from DTS before copying to shared memory */
+            { .da = 0, .align = VRING_ALIGN,
               .num = VRING_NUM_DESC, .notifyid = VRING1_NOTIFYID, .reserved = 0 },
         },
     },
 };
 
+struct k3_amp_mem_layout {
+    rt_uint64_t rsc_table_pa;
+    rt_uint64_t rsc_table_size;
+    void       *rsc_table_va;
+
+    rt_uint64_t vring0_pa;
+    rt_uint64_t vring0_size;
+    void       *vring0_va;
+
+    rt_uint64_t vring1_pa;
+    rt_uint64_t vring1_size;
+    void       *vring1_va;
+
+    rt_uint64_t shbuf_pa;
+    rt_uint64_t shbuf_size;
+    void       *shbuf_va;
+};
+
 struct k3_openamp_dev {
-    struct rt_device             parent;
-    struct rt_semaphore          rx_sem;
     struct rt_semaphore          kick_sem;
 
-    struct metal_io_region       shm_io;
-    metal_phys_addr_t            shm_physmap;
+    struct rt_mbox_client        mbox_client_vq0;
+    struct rt_mbox_client        mbox_client_vq1;
+    struct rt_mbox_chan         *mbox_vq0;
+    struct rt_mbox_chan         *mbox_vq1;
+
+    struct k3_amp_mem_layout     layout;
+    struct metal_io_region       rsc_table_io;
+    struct metal_io_region       vring0_io;
+    struct metal_io_region       vring1_io;
+    struct metal_io_region       shbuf_io;
+    metal_phys_addr_t            rsc_table_physmap;
+    metal_phys_addr_t            vring0_physmap;
+    metal_phys_addr_t            vring1_physmap;
+    metal_phys_addr_t            shbuf_physmap;
 
     struct virtio_device        *vdev;
     struct rpmsg_virtio_device   rvdev;
     struct rpmsg_virtio_shm_pool shpool;
-    struct rpmsg_endpoint        ept;
-
-    rt_uint8_t                   rx_buf[MAX_PAYLOAD];
-    rt_size_t                    rx_len;
 };
 
 static struct k3_openamp_dev _amp_dev;
 
-/* Called by the mailbox ISR when Linux sends a virtio kick. */
-void k3_openamp_kick_isr(void)
+/* Mailbox RX callback - called when Linux kicks us via mailbox */
+static void _mbox_rx_callback(struct rt_mbox_client *client, void *msg)
 {
     rt_sem_release(&_amp_dev.kick_sem);
 }
-
 /*
  * Notify callback invoked by open-amp when RT-Thread needs to kick Linux.
- * Platform mailbox send goes here once the mailbox driver exists.
+ * Send via mailbox to interrupt Linux.
  */
 static int _notify(void *priv, uint32_t id)
 {
-    (void)priv;
-    (void)id;
-    /* TODO: write to K3 mailbox register to interrupt Linux */
-    LOG_W("notify id=%u: mailbox not yet implemented", id);
+    struct k3_openamp_dev *dev = &_amp_dev;
+    struct rt_mbox_chan *chan;
+    uint32_t msg = id;
+
+    /* Select mailbox channel based on vring ID */
+    chan = (id == VRING0_NOTIFYID) ? dev->mbox_vq0 : dev->mbox_vq1;
+
+    if (chan) {
+        rt_mbox_send(chan, &msg, RT_WAITING_FOREVER);
+    } else {
+        LOG_W("notify id=%u: mailbox channel not initialized", id);
+    }
+
     return 0;
 }
 
-static int _ept_cb(struct rpmsg_endpoint *ept, void *data, size_t len,
-                   uint32_t src, void *priv)
+/* ---------------------------------------------------------------------------
+ * DTS parsing — read memory-region phandles and map each region
+ * --------------------------------------------------------------------------- */
+static int _openamp_dt_parse(struct rt_platform_device *pdev,
+                              struct k3_amp_mem_layout *layout)
 {
-    struct k3_openamp_dev *dev = (struct k3_openamp_dev *)priv;
-    rt_size_t copy = (len < MAX_PAYLOAD) ? (rt_size_t)len : MAX_PAYLOAD;
+    struct rt_ofw_node *np = pdev->parent.ofw_node;
+    struct rt_ofw_node *mem_node;
+    rt_uint64_t addr, size;
+    int ret;
 
-    rt_memcpy(dev->rx_buf, data, copy);
-    dev->rx_len = copy;
-    rt_sem_release(&dev->rx_sem);
+    if (!np) {
+        LOG_E("No device tree node");
+        return -RT_ERROR;
+    }
 
-    if (dev->parent.rx_indicate)
-        dev->parent.rx_indicate(&dev->parent, copy);
+    /* memory-region = <&rsc_table>, <&vring0>, <&vring1>, <&shbuf> */
 
-    return RPMSG_SUCCESS;
+    /* [0] rsc_table */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 0);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[0] (rsc_table)");
+        return -RT_ERROR;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
+    if (ret) {
+        LOG_E("Failed to get rsc_table address");
+        return -RT_ERROR;
+    }
+    layout->rsc_table_pa = addr;
+    layout->rsc_table_size = size;
+    layout->rsc_table_va = rt_ioremap_nocache((void *)addr, size);
+    if (!layout->rsc_table_va) {
+        LOG_E("Failed to ioremap rsc_table");
+        return -RT_ERROR;
+    }
+    LOG_I("rsc_table: PA 0x%016llx size 0x%llx -> VA %p",
+          addr, size, layout->rsc_table_va);
+
+    /* [1] vring0 */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 1);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[1] (vring0)");
+        goto err_unmap_rsc;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
+    if (ret) {
+        LOG_E("Failed to get vring0 address");
+        goto err_unmap_rsc;
+    }
+    layout->vring0_pa = addr;
+    layout->vring0_size = size;
+    layout->vring0_va = rt_ioremap_nocache((void *)addr, size);
+    if (!layout->vring0_va) {
+        LOG_E("Failed to ioremap vring0");
+        goto err_unmap_rsc;
+    }
+    LOG_I("vring0: PA 0x%016llx size 0x%llx -> VA %p",
+          addr, size, layout->vring0_va);
+
+    /* [2] vring1 */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 2);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[2] (vring1)");
+        goto err_unmap_vring0;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
+    if (ret) {
+        LOG_E("Failed to get vring1 address");
+        goto err_unmap_vring0;
+    }
+    layout->vring1_pa = addr;
+    layout->vring1_size = size;
+    layout->vring1_va = rt_ioremap_nocache((void *)addr, size);
+    if (!layout->vring1_va) {
+        LOG_E("Failed to ioremap vring1");
+        goto err_unmap_vring0;
+    }
+    LOG_I("vring1: PA 0x%016llx size 0x%llx -> VA %p",
+          addr, size, layout->vring1_va);
+
+    /* [3] vdev0buffer (shared buffer) */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 3);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[3] (shbuf)");
+        goto err_unmap_vring1;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
+    if (ret) {
+        LOG_E("Failed to get shbuf address");
+        goto err_unmap_vring1;
+    }
+    layout->shbuf_pa = addr;
+    layout->shbuf_size = size;
+    layout->shbuf_va = rt_ioremap_nocache((void *)addr, size);
+    if (!layout->shbuf_va) {
+        LOG_E("Failed to ioremap shbuf");
+        goto err_unmap_vring1;
+    }
+    LOG_I("shbuf: PA 0x%016llx size 0x%llx -> VA %p",
+          addr, size, layout->shbuf_va);
+
+    return RT_EOK;
+
+err_unmap_vring1:
+    rt_iounmap(layout->vring1_va);
+err_unmap_vring0:
+    rt_iounmap(layout->vring0_va);
+err_unmap_rsc:
+    rt_iounmap(layout->rsc_table_va);
+    return -RT_ERROR;
 }
 
 /* ---------------------------------------------------------------------------
  * rt_device ops
  * --------------------------------------------------------------------------- */
-static rt_err_t _open(struct rt_device *d, rt_uint16_t flags)
-{
-    (void)d; (void)flags;
-    return RT_EOK;
-}
-
-static rt_err_t _close(struct rt_device *d)
-{
-    (void)d;
-    return RT_EOK;
-}
-
-static rt_ssize_t _read(struct rt_device *d, rt_off_t pos,
-                        void *buf, rt_size_t size)
-{
-    struct k3_openamp_dev *dev = (struct k3_openamp_dev *)d;
-
-    if (rt_sem_take(&dev->rx_sem, RT_WAITING_FOREVER) != RT_EOK)
-        return -RT_ERROR;
-
-    rt_size_t copy = (size < dev->rx_len) ? size : dev->rx_len;
-    rt_memcpy(buf, dev->rx_buf, copy);
-    dev->rx_len = 0;
-    return (rt_ssize_t)copy;
-}
-
-static rt_ssize_t _write(struct rt_device *d, rt_off_t pos,
-                         const void *buf, rt_size_t size)
-{
-    struct k3_openamp_dev *dev = (struct k3_openamp_dev *)d;
-    int ret = rpmsg_send(&dev->ept, buf, (int)size);
-    return (ret < 0) ? -RT_ERROR : (rt_ssize_t)size;
-}
-
-#ifdef RT_USING_DEVICE_OPS
-static const struct rt_device_ops _ops = {
-    RT_NULL, _open, _close, _read, _write, RT_NULL,
-};
-#endif
-
 /* ---------------------------------------------------------------------------
  * Polling/init thread — rpmsg_init_vdev blocks until Linux sets driver-ready,
- * so the full open-amp bring-up runs here rather than in _openamp_init.
+ * so the full open-amp bring-up runs here rather than in k3_openamp_probe.
  * --------------------------------------------------------------------------- */
 static void _amp_thread(void *arg)
 {
     struct k3_openamp_dev *dev = (struct k3_openamp_dev *)arg;
-    struct rpmsg_device *rpmsg_dev;
     int ret;
 
-    /* rproc_virtio_create_vdev returns a virtio_device that wraps _rsc_table.vdev */
+    /* Fill resource table with DTS addresses and copy to shared memory */
+    _rsc_table.vdev.vring[0].da = (uint32_t)dev->layout.vring0_pa;
+    _rsc_table.vdev.vring[1].da = (uint32_t)dev->layout.vring1_pa;
+
+    /* Copy the filled resource table to shared memory where Linux can read it */
+    rt_memcpy(dev->layout.rsc_table_va, &_rsc_table, sizeof(_rsc_table));
+
+    /* Use the resource table from shared memory */
+    struct k3_resource_table *shared_rsc = (struct k3_resource_table *)dev->layout.rsc_table_va;
+
     dev->vdev = rproc_virtio_create_vdev(VIRTIO_DEV_DEVICE, VDEV_NOTIFYID,
-                                          &_rsc_table.vdev, &dev->shm_io,
+                                          &shared_rsc->vdev, &dev->rsc_table_io,
                                           dev, _notify, NULL);
     if (!dev->vdev) {
         LOG_E("rproc_virtio_create_vdev failed");
         return;
     }
 
-    /* Point the two vrings at their fixed offsets within the shared window */
-    void *vring0_va = (void *)((uintptr_t)OPENAMP_VRING_BASE + VRING0_OFFSET);
-    void *vring1_va = (void *)((uintptr_t)OPENAMP_VRING_BASE + VRING1_OFFSET);
-
+    /* Initialize vring0 with its own metal_io_region */
     ret = rproc_virtio_init_vring(dev->vdev, 0, VRING0_NOTIFYID,
-                                  vring0_va, &dev->shm_io,
+                                  dev->layout.vring0_va, &dev->vring0_io,
                                   VRING_NUM_DESC, VRING_ALIGN);
     if (ret) { LOG_E("init_vring 0: %d", ret); goto err_vdev; }
 
+    /* Initialize vring1 with its own metal_io_region */
     ret = rproc_virtio_init_vring(dev->vdev, 1, VRING1_NOTIFYID,
-                                  vring1_va, &dev->shm_io,
+                                  dev->layout.vring1_va, &dev->vring1_io,
                                   VRING_NUM_DESC, VRING_ALIGN);
     if (ret) { LOG_E("init_vring 1: %d", ret); goto err_vdev; }
 
-    /* Shared buffer pool lives after both vrings */
-    void *shbuf_va = (void *)((uintptr_t)OPENAMP_VRING_BASE + SHBUF_OFFSET);
-    rpmsg_virtio_init_shm_pool(&dev->shpool, shbuf_va, SHBUF_SIZE);
+    rpmsg_virtio_init_shm_pool(&dev->shpool, dev->layout.shbuf_va,
+                               dev->layout.shbuf_size);
 
-    /* This call blocks until Linux sets VIRTIO_CONFIG_STATUS_DRIVER_OK */
     ret = rpmsg_init_vdev(&dev->rvdev, dev->vdev, NULL,
-                          &dev->shm_io, &dev->shpool);
+                          &dev->shbuf_io, &dev->shpool);
     if (ret) { LOG_E("rpmsg_init_vdev: %d", ret); goto err_vdev; }
 
-    rpmsg_dev = rpmsg_virtio_get_rpmsg_device(&dev->rvdev);
-
-    ret = rpmsg_create_ept(&dev->ept, rpmsg_dev, RPMSG_CHAN_NAME,
-                           RPMSG_ADDR_ANY, RPMSG_ADDR_ANY, _ept_cb, NULL);
-    dev->ept.priv = dev;
-    if (ret) { LOG_E("rpmsg_create_ept: %d", ret); goto err_rvdev; }
-
-    LOG_I("OpenAMP up, endpoint '%s' bound", RPMSG_CHAN_NAME);
+    LOG_I("OpenAMP initialized successfully");
 
     /* Service loop — process vring when kicked by Linux */
     for (;;) {
@@ -256,58 +333,126 @@ static void _amp_thread(void *arg)
         rproc_virtio_notified(dev->vdev, RSC_NOTIFY_ID_ANY);
     }
 
-err_rvdev:
-    rpmsg_deinit_vdev(&dev->rvdev);
 err_vdev:
     rproc_virtio_remove_vdev(dev->vdev);
     dev->vdev = RT_NULL;
 }
 
 /* ---------------------------------------------------------------------------
- * Early init — libmetal + shared-memory region + rt_device registration.
- * The blocking open-amp bring-up runs in _amp_thread started here.
+ * Platform driver probe — called when DTS node "spacemit,rtt-amp" is found
  * --------------------------------------------------------------------------- */
-static int _openamp_init(void)
+static rt_err_t k3_openamp_probe(struct rt_platform_device *pdev)
 {
     struct k3_openamp_dev *dev = &_amp_dev;
     struct metal_init_params mp = METAL_INIT_DEFAULTS;
+    int ret;
 
-    if (metal_init(&mp)) {
-        LOG_E("metal_init failed");
-        return -RT_ERROR;
+    LOG_I("OpenAMP probe start");
+
+    /* Parse DTS and map all memory regions */
+    ret = _openamp_dt_parse(pdev, &dev->layout);
+    if (ret) {
+        LOG_E("DTS parse failed");
+        return ret;
     }
 
-    dev->shm_physmap = (metal_phys_addr_t)OPENAMP_VRING_BASE;
-    metal_io_init(&dev->shm_io,
-                  (void *)(uintptr_t)OPENAMP_VRING_BASE,
-                  &dev->shm_physmap,
-                  OPENAMP_VRING_SIZE, -1, 0, NULL);
+    /* Initialize libmetal */
+    if (metal_init(&mp)) {
+        LOG_E("metal_init failed");
+        goto err_unmap_all;
+    }
 
-    rt_sem_init(&dev->rx_sem,   "amp_rx",   0, RT_IPC_FLAG_FIFO);
+    /* Initialize metal_io_region for each memory region */
+    dev->rsc_table_physmap = (metal_phys_addr_t)dev->layout.rsc_table_pa;
+    metal_io_init(&dev->rsc_table_io,
+                  dev->layout.rsc_table_va,
+                  &dev->rsc_table_physmap,
+                  dev->layout.rsc_table_size, -1, 0, NULL);
+
+    dev->vring0_physmap = (metal_phys_addr_t)dev->layout.vring0_pa;
+    metal_io_init(&dev->vring0_io,
+                  dev->layout.vring0_va,
+                  &dev->vring0_physmap,
+                  dev->layout.vring0_size, -1, 0, NULL);
+
+    dev->vring1_physmap = (metal_phys_addr_t)dev->layout.vring1_pa;
+    metal_io_init(&dev->vring1_io,
+                  dev->layout.vring1_va,
+                  &dev->vring1_physmap,
+                  dev->layout.vring1_size, -1, 0, NULL);
+
+    dev->shbuf_physmap = (metal_phys_addr_t)dev->layout.shbuf_pa;
+    metal_io_init(&dev->shbuf_io,
+                  dev->layout.shbuf_va,
+                  &dev->shbuf_physmap,
+                  dev->layout.shbuf_size, -1, 0, NULL);
+
     rt_sem_init(&dev->kick_sem, "amp_kick", 0, RT_IPC_FLAG_FIFO);
 
-    struct rt_device *d = &dev->parent;
-#ifdef RT_USING_DEVICE_OPS
-    d->ops = &_ops;
-#else
-    d->open    = _open;
-    d->close   = _close;
-    d->read    = _read;
-    d->write   = _write;
-    d->init    = RT_NULL;
-    d->control = RT_NULL;
-#endif
-    d->type = RT_Device_Class_Char;
-    rt_device_register(d, "openamp", RT_DEVICE_FLAG_RDWR);
+    /* Request mailbox channels from DTS mboxes property */
+    dev->mbox_client_vq0.dev = &pdev->parent;
+    dev->mbox_client_vq0.rx_callback = _mbox_rx_callback;
+    dev->mbox_vq0 = rt_mbox_request_by_index(&dev->mbox_client_vq0, 0);
+    if (!dev->mbox_vq0) {
+        LOG_W("Failed to request mailbox channel 0");
+    }
+
+    dev->mbox_client_vq1.dev = &pdev->parent;
+    dev->mbox_client_vq1.rx_callback = _mbox_rx_callback;
+    dev->mbox_vq1 = rt_mbox_request_by_index(&dev->mbox_client_vq1, 1);
+    if (!dev->mbox_vq1) {
+        LOG_W("Failed to request mailbox channel 1");
+    }
 
     rt_thread_t tid = rt_thread_create("amp", _amp_thread, dev,
                                        OPENAMP_THREAD_STACK_SIZE,
                                        OPENAMP_THREAD_PRIO, 10);
-    if (tid)
-        rt_thread_startup(tid);
+    if (!tid) {
+        LOG_E("Failed to create amp thread");
+        goto err_detach_sem;
+    }
 
+    LOG_I("Starting amp thread");
+    rt_thread_startup(tid);
+
+    LOG_I("OpenAMP probe complete");
     return RT_EOK;
+
+err_detach_sem:
+    if (dev->mbox_vq1) {
+        rt_mbox_release(dev->mbox_vq1);
+    }
+    if (dev->mbox_vq0) {
+        rt_mbox_release(dev->mbox_vq0);
+    }
+    rt_sem_detach(&dev->kick_sem);
+    metal_finish();
+err_unmap_all:
+    rt_iounmap(dev->layout.shbuf_va);
+    rt_iounmap(dev->layout.vring1_va);
+    rt_iounmap(dev->layout.vring0_va);
+    rt_iounmap(dev->layout.rsc_table_va);
+    return -RT_ERROR;
 }
-INIT_PREV_EXPORT(_openamp_init);
+
+static const struct rt_ofw_node_id k3_openamp_ofw_ids[] =
+{
+    { .compatible = "spacemit,rtt-amp" },
+    { /* sentinel */ }
+};
+
+static struct rt_platform_driver k3_openamp_driver =
+{
+    .name = "k3-openamp",
+    .ids = k3_openamp_ofw_ids,
+    .probe = k3_openamp_probe,
+};
+
+static int k3_openamp_driver_init(void)
+{
+    rt_platform_driver_register(&k3_openamp_driver);
+    return 0;
+}
+INIT_PREV_EXPORT(k3_openamp_driver_init);
 
 #endif /* BSP_USING_OPENAMP */

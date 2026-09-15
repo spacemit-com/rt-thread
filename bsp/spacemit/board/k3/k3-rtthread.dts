@@ -224,6 +224,8 @@
 			reg = <0x0 0xd401e000 0x0 0x400>,
 			      <0x0 0xd401e800 0x0 0x34>;
 			spacemit,apbc = <&syscon_apbc 0x50>;
+			/* lock 0: MFPR read-modify-write, lock 1: APBC + IO power domain */
+			hwlocks = <&hwspinlock 0>, <&hwspinlock 1>;
 		};
 
 		gpio: gpio@d4019000 {
@@ -243,6 +245,7 @@
 		 * implemented lock count in SSTAT at 0x104. */
 		hwspinlock: hwspinlock@cac91c00 {
 			compatible = "spacemit,hwspinlock";
+			#hwlock-cells = <1>;
 			reg = <0x0 0xcac91c00 0x0 0x108>;
 			status = "okay";
 		};

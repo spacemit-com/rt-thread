@@ -21,6 +21,8 @@
 #include <drivers/core/dm.h>
 #include <drivers/syscon.h>
 
+#include "hwspinlock-k3.h"
+
 #define DBG_TAG "pinctrl.k3"
 #define DBG_LVL DBG_INFO
 #include <rtdbg.h>
@@ -58,6 +60,9 @@
 
 #define K3_ARRAY_SIZE(a)    (sizeof(a) / sizeof((a)[0]))
 
+/* One trylock attempt per millisecond, up to 100 ms of waiting. */
+#define K3_PINCTRL_HWSPIN_ATTEMPTS  100u
+
 /* ------------------------------------------------------------------ */
 /* Per-instance state                                                  */
 /* ------------------------------------------------------------------ */
@@ -70,6 +75,8 @@ struct k3_pinctrl
     rt_uint64_t          io_pd_size;
     struct rt_syscon    *apbc;      /* APBC secure access window (syscon) */
     rt_uint32_t          apbc_offset;
+    rt_uint32_t          lock_mfpr; /* hwspinlock ids from "hwlocks"     */
+    rt_uint32_t          lock_io_pd;
     struct rt_spinlock   lock;      /* serializes MFPR read-modify-write */
 };
 
@@ -354,6 +361,35 @@ static rt_err_t k3_pinctrl_parse_conf(struct rt_ofw_node *np, struct k3_conf *co
 /* Group programming                                                  */
 /* ------------------------------------------------------------------ */
 
+/*
+ * Take the hwspinlock @id with a bounded wait: one trylock attempt per
+ * millisecond. Returns RT_EOK, -RT_EBUSY when the lock stays held for the
+ * whole wait, or the trylock error when the provider is not usable.
+ */
+static rt_err_t k3_pinctrl_hwspin_lock(rt_uint32_t id)
+{
+    rt_uint32_t attempt;
+
+    for (attempt = 0; attempt < K3_PINCTRL_HWSPIN_ATTEMPTS; attempt++)
+    {
+        rt_err_t err = k3_hwspinlock_trylock(id);
+
+        if (err == RT_EOK)
+        {
+            return RT_EOK;
+        }
+
+        if (err != -RT_EBUSY)
+        {
+            return err;
+        }
+
+        rt_thread_mdelay(1);
+    }
+
+    return -RT_EBUSY;
+}
+
 static void k3_io_pd_write(struct k3_pinctrl *pctl, rt_uint32_t pd_offset, rt_uint32_t value)
 {
     rt_uint32_t *pd = (rt_uint32_t *)((rt_uint8_t *)pctl->io_pd + pd_offset);
@@ -376,6 +412,7 @@ static rt_err_t k3_io_pd_apply(struct k3_pinctrl *pctl, struct rt_ofw_node *np,
 {
     rt_uint32_t value;
     rt_base_t level;
+    rt_err_t err;
 
     if (!pctl->io_pd)
     {
@@ -401,9 +438,30 @@ static rt_err_t k3_io_pd_apply(struct k3_pinctrl *pctl, struct rt_ofw_node *np,
     /* the 1.8V rail sets V18EN, the 3.3V rail leaves it clear */
     value = power_mV == K3_POWER_1V8 ? K3_IO_PD_V18EN : 0;
 
+    /*
+     * The unlock keys and the protected write are one critical section:
+     * the keys are shared state and only one protected access is allowed
+     * after them, so the section runs under the IO power domain hwspinlock.
+     */
+    err = k3_pinctrl_hwspin_lock(pctl->lock_io_pd);
+    if (err)
+    {
+        LOG_E("%s: io power domain hwspinlock %u not taken (%d)",
+              rt_ofw_node_name(np), pctl->lock_io_pd, (int)err);
+        return err;
+    }
+
     level = rt_spin_lock_irqsave(&pctl->lock);
     k3_io_pd_write(pctl, pd_offset, value);
     rt_spin_unlock_irqrestore(&pctl->lock, level);
+
+    err = k3_hwspinlock_unlock(pctl->lock_io_pd);
+    if (err)
+    {
+        LOG_E("io power domain hwspinlock %u release failed (%d)",
+              pctl->lock_io_pd, (int)err);
+        return err;
+    }
 
     return RT_EOK;
 }
@@ -459,28 +517,55 @@ static rt_err_t k3_pinctrl_walk_pins(struct k3_pinctrl *pctl, struct rt_ofw_node
 
         /*
          * A pin node that carries a pin configuration property is written as
-         * (mux | bias | drive). A mux-only pin node updates the mux
-         * field alone and keeps the other bits.
+         * (mux | bias | drive). A mux-only pin node updates the mux field
+         * alone and keeps the other bits.
          */
         {
             rt_uint32_t *reg = (rt_uint32_t *)((rt_uint8_t *)pctl->regs + offset);
             rt_uint32_t value;
             rt_base_t level;
+            rt_bool_t rmw = !conf->has_bias && !conf->has_drive;
+
+            if (rmw)
+            {
+                /*
+                 * Keeping the other fields makes this update a
+                 * read-modify-write: take the MFPR hwspinlock first.
+                 */
+                err = k3_pinctrl_hwspin_lock(pctl->lock_mfpr);
+                if (err)
+                {
+                    LOG_E("%s: MFPR hwspinlock %u not taken (%d)",
+                          rt_ofw_node_name(np), pctl->lock_mfpr, (int)err);
+                    return err;
+                }
+            }
 
             level = rt_spin_lock_irqsave(&pctl->lock);
 
-            if (conf->has_bias || conf->has_drive)
-            {
-                value = mux | conf->bias | drive;
-            }
-            else
+            if (rmw)
             {
                 value  = HWREG32(reg) & ~K3_MFPR_MUX_MASK;
                 value |= mux;
             }
+            else
+            {
+                value = mux | conf->bias | drive;
+            }
 
             HWREG32(reg) = value;
             rt_spin_unlock_irqrestore(&pctl->lock, level);
+
+            if (rmw)
+            {
+                err = k3_hwspinlock_unlock(pctl->lock_mfpr);
+                if (err)
+                {
+                    LOG_E("%s: MFPR hwspinlock %u release failed (%d)",
+                          rt_ofw_node_name(np), pctl->lock_mfpr, (int)err);
+                    return err;
+                }
+            }
         }
 
         LOG_D("pad %u (offset 0x%x) mux %u, bias 0x%x, drive 0x%x",
@@ -615,6 +700,29 @@ static rt_err_t k3_pinctrl_probe(struct rt_platform_device *pdev)
         }
     }
 
+    /* hwspinlock ids: "hwlocks = <&hwspinlock MFPR>, <&hwspinlock IO_PD>" */
+    {
+        struct rt_ofw_cell_args args;
+
+        err = rt_ofw_parse_phandle_cells(np, "hwlocks", "#hwlock-cells", 0, &args);
+        if (err || args.args_count != 1)
+        {
+            LOG_E("hwlocks[0] missing or not a single cell");
+            err = -RT_EINVAL;
+            goto _unmap;
+        }
+        pctl->lock_mfpr = args.args[0];
+
+        err = rt_ofw_parse_phandle_cells(np, "hwlocks", "#hwlock-cells", 1, &args);
+        if (err || args.args_count != 1)
+        {
+            LOG_E("hwlocks[1] missing or not a single cell");
+            err = -RT_EINVAL;
+            goto _unmap;
+        }
+        pctl->lock_io_pd = args.args[0];
+    }
+
     rt_spin_lock_init(&pctl->lock);
     pctl->pin.ops = &k3_pinctrl_pin_ops;
 
@@ -632,6 +740,10 @@ static rt_err_t k3_pinctrl_probe(struct rt_platform_device *pdev)
 
 _unmap:
     rt_iounmap(pctl->regs);
+    if (pctl->io_pd)
+    {
+        rt_iounmap(pctl->io_pd);
+    }
 _free:
     rt_free(pctl);
 

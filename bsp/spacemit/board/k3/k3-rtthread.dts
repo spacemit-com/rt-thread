@@ -24,25 +24,44 @@
 	model = "SpacemiT K3";
 
 	aliases {
-		serial0 = &uart0;
-		serial1 = &uart2;
-		serial2 = &uart3;
-		serial3 = &uart4;
+		serial0 = &r_uart0;   /* console: RUART0 (122/123) */
 	};
 
 	chosen {
 		stdout-path = "serial0:115200n8";
 	};
 
-	/*
-	 * K3 DRAM starts at PA 0x100000000 (4 GiB mark).
-	 * Report 2 GiB so we stay well within 32-bit-offset reach of the
-	 * kernel image at 0x100200000.  Adjust if your board has more RAM
-	 * and the RT-Thread page allocator needs it.
-	 */
-	memory@100000000 {
+	/* RT-Thread physical memory region (64MB at 0x1c0000000) */
+	memory@1c0000000 {
 		device_type = "memory";
-		reg = <0x1 0x00000000  0x0 0x80000000>;
+		reg = <0x1 0xc0000000  0x0 0x4000000>;  /* 64MB */
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		rtt_amp_rsc_table: rtt_amp_rsc_table@1c7000000 {
+			reg = <0x1 0xc7000000  0x0 0x1000>;
+			no-map;
+		};
+
+		rtt_amp_vdev0vring0: vdev0vring0@c0865000 {
+			reg = <0x0 0xc0865000  0x0 0x3000>;
+			no-map;
+		};
+
+		rtt_amp_vdev0vring1: vdev0vring1@c0862000 {
+			reg = <0x0 0xc0862000  0x0 0x3000>;
+			no-map;
+		};
+
+		rtt_amp_vdev0buffer: vdev0buffer@1c7001000 {
+			compatible = "shared-dma-pool";
+			reg = <0x1 0xc7001000  0x0 0xff000>;
+			no-map;
+		};
 	};
 
 	cpus {
@@ -247,54 +266,64 @@
 			riscv,num-sources = <512>;
 		};
 
-		/*
-		 * UART0 — default console, always enabled.
-		 * intel,xscale-uart compatible matches our drv_uart.c driver.
-		 * reg-shift=2 and reg-io-width=4 reflect the 4-byte-aligned layout.
-		 * clock-frequency is the fixed 14.7456 MHz slow_uart1_14p74 clock.
-		 */
-		uart0: serial@d4017000 {
+		r_uart0: serial@c0881000 {
 			compatible = "spacemit,k1-uart", "intel,xscale-uart";
-			reg = <0x0 0xd4017000  0x0 0x100>;
+			reg = <0x0 0xc0881000  0x0 0x100>;
 			reg-shift = <2>;
 			reg-io-width = <4>;
 			clock-frequency = <14745600>;
 			interrupt-parent = <&saplic>;
-			interrupts = <42 4>;  /* 4 = IRQ_TYPE_LEVEL_HIGH */
+			interrupts = <251 4>;  /* 4 = IRQ_TYPE_LEVEL_HIGH */
+			spacemit,pinmux = <0x1e8 0xc444>, <0x1ec 0xc444>;
 			status = "okay";
 		};
 
-		uart2: serial@d4017100 {
-			compatible = "spacemit,k1-uart", "intel,xscale-uart";
-			reg = <0x0 0xd4017100  0x0 0x100>;
-			reg-shift = <2>;
-			reg-io-width = <4>;
-			clock-frequency = <14745600>;
+		/* Mailbox for OpenAMP rpmsg with Linux (rtt_amp).
+		 *
+		 * Base 0xcac90000 = Linux mailbox0, which neither rcpu0
+		 * (mailbox3 @0xcac90c00) nor rcpu1 (mailbox4 @0xcac91000) uses.
+		 * IRQ 210, per k3.dtsi; the previous 211 matched nothing in the
+		 * Linux APLIC mapping.
+		 *
+		 * RT-Thread is the remote side: Linux drives USER0 and this side
+		 * answers on USER1, which is drv_mbox.c's default when the
+		 * "ap-communicate" property is absent (user0_offset=0,
+		 * user1_offset=1).  Adding "ap-communicate" would swap the two
+		 * and break the pairing -- do not add it. */
+		mailbox0: mailbox@cac90000 {
+			compatible = "spacemit,k3-mailbox";
+			reg = <0x0 0xcac90000  0x0 0x400>;
 			interrupt-parent = <&saplic>;
-			interrupts = <44 4>;
-			status = "disabled";
+			interrupts = <210 4>;  /* IRQ_TYPE_LEVEL_HIGH */
+			#mbox-cells = <1>;
+			status = "okay";
 		};
 
-		uart3: serial@d4017200 {
-			compatible = "spacemit,k1-uart", "intel,xscale-uart";
-			reg = <0x0 0xd4017200  0x0 0x100>;
-			reg-shift = <2>;
-			reg-io-width = <4>;
-			clock-frequency = <14745600>;
-			interrupt-parent = <&saplic>;
-			interrupts = <45 4>;
-			status = "disabled";
+		/*
+		 * This remote's OpenAMP instance ("rtt_amp").
+		 *
+		 * Everything the driver needs is referenced from here by phandle, so
+		 * this node is the single place tying the carveouts, the mailbox
+		 * channels and the driver together.  It lives under /soc so the
+		 * simple-bus instantiates it and the platform bus probes the driver
+		 * from "compatible", the same way mailbox0 is brought up.
+		 *
+		 * memory-region order is part of the binding: resource table, vring0,
+		 * vring1, vdev0buffer.  drv_openamp.c reads the four entries
+		 * positionally and assigns them to the layout in that order.
+		 *
+		 * mboxes/mbox-names are the client half of the binding.  The names
+		 * must stay "vq0"/"vq1" to match the Linux rproc node, and the
+		 * channels are the same two FIFOs Linux requests for this remote.
+		 */
+		rtt_amp: rtt-amp {
+			compatible = "spacemit,rtt-amp";
+			mboxes = <&mailbox0 0>, <&mailbox0 1>;
+			mbox-names = "vq0", "vq1";
+			memory-region = <&rtt_amp_rsc_table>, <&rtt_amp_vdev0vring0>,
+					<&rtt_amp_vdev0vring1>, <&rtt_amp_vdev0buffer>;
+			status = "okay";
 		};
 
-		uart4: serial@d4017300 {
-			compatible = "spacemit,k1-uart", "intel,xscale-uart";
-			reg = <0x0 0xd4017300  0x0 0x100>;
-			reg-shift = <2>;
-			reg-io-width = <4>;
-			clock-frequency = <14745600>;
-			interrupt-parent = <&saplic>;
-			interrupts = <46 4>;
-			status = "disabled";
-		};
 	};
 };

@@ -44,4 +44,15 @@ env['ASFLAGS'] += ' -D__STACKSIZE__=%d' % stack_size
 if GetDepend('RT_USING_SMART'):
     env['LINKFLAGS'] = env['LINKFLAGS'].replace('link.lds', 'link_smart.lds')
 
+# dtb is built by board/k3/Makefile (via rt-thread/build.sh build_dtb).
+# scons' dependency scanner doesn't track .incbin, so when the dtb is newer
+# than dtb.o, remove dtb.o to force dtb.S to re-assemble; elf/bin then relink
+# through the normal dependency chain.
+if GetDepend('RT_USING_OFW'):
+    dtb = os.path.join(os.getcwd(), 'board', 'k3', 'k3-rtthread.dtb')
+    dtb_o = os.path.join(os.getcwd(), 'build', 'driver', 'dtb.o')
+    if os.path.exists(dtb_o) and os.path.exists(dtb) and \
+       os.path.getmtime(dtb) > os.path.getmtime(dtb_o):
+        os.remove(dtb_o)
+
 DoBuilding(TARGET, objs)

@@ -24,4 +24,10 @@ config BSP_USING_MAILBOX
       Enable mailbox driver for inter-processor communication
       between RT-Thread and Linux on SpacemiT K3 platform.
 
+config BSP_USING_SPACEMIT_CRU_PROXY
+    bool "Enable SpacemiT clock/reset proxy client"
+    depends on RT_USING_OFW && RT_USING_CLK && RT_USING_RESET
+    select RT_USING_MUTEX
+    default y
+
 endmenu

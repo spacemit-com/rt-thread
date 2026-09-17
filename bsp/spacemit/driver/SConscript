@@ -19,5 +19,6 @@ if GetDepend('BSP_USING_MAILBOX'):
     src += ['drv_mbox.c']
 
 group = DefineGroup('Drivers', src, depend=[''], CPPPATH=CPPPATH)
+group += SConscript('cru_proxy/SConscript')
 
 Return('group')

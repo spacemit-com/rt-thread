@@ -44,15 +44,29 @@ env['ASFLAGS'] += ' -D__STACKSIZE__=%d' % stack_size
 if GetDepend('RT_USING_SMART'):
     env['LINKFLAGS'] = env['LINKFLAGS'].replace('link.lds', 'link_smart.lds')
 
-# dtb is built by board/k3/Makefile (via rt-thread/build.sh build_dtb).
-# scons' dependency scanner doesn't track .incbin, so when the dtb is newer
-# than dtb.o, remove dtb.o to force dtb.S to re-assemble; elf/bin then relink
-# through the normal dependency chain.
 if GetDepend('RT_USING_OFW'):
-    dtb = os.path.join(os.getcwd(), 'board', 'k3', 'k3-rtthread.dtb')
+    import subprocess
+    dts_path = os.path.join(os.getcwd(), 'board', 'k3', 'k3-rtthread.dts')
+    dts_pp_path = dts_path + '.tmp'
+    dtb_path = os.path.join(os.getcwd(), 'board', 'k3', 'k3-rtthread.dtb')
     dtb_o = os.path.join(os.getcwd(), 'build', 'driver', 'dtb.o')
-    if os.path.exists(dtb_o) and os.path.exists(dtb) and \
-       os.path.getmtime(dtb) > os.path.getmtime(dtb_o):
-        os.remove(dtb_o)
+    if os.path.exists(dts_path):
+        print('Compiling device tree: %s -> %s' % (dts_path, dtb_path))
+        cpp = os.path.join(rtconfig.EXEC_PATH, rtconfig.PREFIX + 'cpp')
+        ret = subprocess.call([cpp, '-P', '-nostdinc', '-undef', '-D__DTS__',
+                               '-x', 'assembler-with-cpp',
+                               '-I', os.path.dirname(dts_path),
+                               '-o', dts_pp_path, dts_path])
+        if ret == 0:
+            ret = subprocess.call(['dtc', '-I', 'dts', '-O', 'dtb',
+                                   '-W', 'no-unit_address_vs_reg',
+                                   '-o', dtb_path, dts_pp_path])
+        if os.path.exists(dts_pp_path):
+            os.remove(dts_pp_path)
+        if ret != 0:
+            print('ERROR: device tree compilation failed')
+            Exit(1)
+        elif os.path.exists(dtb_o):
+            os.remove(dtb_o)
 
 DoBuilding(TARGET, objs)

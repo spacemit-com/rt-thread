@@ -457,6 +457,16 @@ function kernel_menuconfig()
 
 	cd "${BSP_DIR}"
 
+	# Ensure .config exists before launching menuconfig so existing
+	# settings are not lost; copy from defconfig if absent.
+	if [ ! -f ".config" ]; then
+		local defconfig_path="board/${TARGET_CHIP}/${TARGET_CHIP}_defconfig"
+		if [ -f "${defconfig_path}" ]; then
+			mk_info "No .config found, loading from ${defconfig_path}..."
+			cp "${defconfig_path}" .config
+		fi
+	fi
+
 	# Calculate MD5 before menuconfig
 	if [ -f .config ]; then
 		CUR_MD5=$(md5sum .config)

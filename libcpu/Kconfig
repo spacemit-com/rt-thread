@@ -254,6 +254,7 @@ config ARCH_RISCV_VECTOR
     if ARCH_RISCV_VECTOR
         choice ARCH_VECTOR_VLEN
             prompt "RISCV Vector Vlen"
+            default ARCH_VECTOR_VLEN_256 if BOARD_SPACEMIT_K3
             default ARCH_VECTOR_VLEN_128
 
             config ARCH_VECTOR_VLEN_128

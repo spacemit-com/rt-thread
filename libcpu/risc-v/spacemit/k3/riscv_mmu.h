@@ -73,9 +73,14 @@
 #define ARCH_VADDR_WIDTH 39
 #define SATP_MODE        SATP_MODE_SV39
 
-#define MMU_MAP_K_DEVICE  (PTE_G | PTE_A | PTE_D | PTE_W | PTE_R | PTE_V)
-#define MMU_MAP_K_RWCB    (PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)
-#define MMU_MAP_K_RW      (PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)
+/* Svpbmt memory type bits (PTE[62:61]) — K3 supports svpbmt */
+#define RISCV_PBMT_PMA   (0UL << 61)  /* 00: use platform PMA (cached normal memory) */
+#define RISCV_PBMT_NC    (1UL << 61)  /* 01: non-cacheable, idempotent (write-combine, DMA) */
+#define RISCV_PBMT_IO    (2UL << 61)  /* 10: non-cacheable, strongly ordered (device MMIO) */
+
+#define MMU_MAP_K_DEVICE  (RISCV_PBMT_IO | PTE_G | PTE_A | PTE_D | PTE_W | PTE_R | PTE_V)
+#define MMU_MAP_K_RWCB    (RISCV_PBMT_PMA | PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)
+#define MMU_MAP_K_RW      (RISCV_PBMT_NC  | PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)
 #define MMU_MAP_U_RWCB    (PTE_A | PTE_D | PTE_U | PTE_X | PTE_W | PTE_R | PTE_V)
 #define MMU_MAP_U_RWCB_XN (PTE_A | PTE_D | PTE_U | PTE_W | PTE_R | PTE_V)
 #define MMU_MAP_U_RW      (PTE_A | PTE_D | PTE_U | PTE_X | PTE_W | PTE_R | PTE_V)

@@ -155,8 +155,44 @@ static rt_err_t aplic_irq_init(struct rt_pic *pic)
         return -RT_ERROR;
     }
 
+    /*
+     * Wait until AP (Linux) has finished initialising the virtio device.
+     * Linux writes VIRTIO_CONFIG_S_DRIVER_OK (0x4) into vdev.status inside
+     * the shared resource table once it is ready.  Only then is it safe to
+     * program APLIC and start delivering interrupts.
+     *
+     * k3_resource_table layout (packed):
+     *   [0..15]  struct resource_table hdr  (ver + num + reserved[2])
+     *   [16..19] uint32_t offset[1]
+     *   [20..]   struct k3_rsc_vdev vdev
+     *     +0  type, +4 id, +8 notifyid, +12 dfeatures, +16 gfeatures,
+     *     +20 config_len, +24 status (uint8_t)  → absolute offset 44
+     */
+    {
+#define K3_RSC_TABLE_PA         0x1c7000000UL
+#define K3_RSC_VDEV_STATUS_OFF  44u             /* byte offset of vdev.status */
+#define VIRTIO_CONFIG_S_DRIVER_OK 0x4u
+        void *rsc_va;
+#ifdef RT_USING_SMART
+        rsc_va = rt_ioremap_nocache((void *)K3_RSC_TABLE_PA, 0x1000u);
+#else
+        rsc_va = (void *)K3_RSC_TABLE_PA;
+#endif
+        if (rsc_va)
+        {
+            volatile rt_uint8_t *status =
+                (volatile rt_uint8_t *)((rt_ubase_t)rsc_va + K3_RSC_VDEV_STATUS_OFF);
+            while (!(*status & VIRTIO_CONFIG_S_DRIVER_OK))
+                ;
+#ifdef RT_USING_SMART
+            rt_iounmap(rsc_va);
+#endif
+        }
+    }
+
     level = rt_spin_lock_irqsave(&_aplic.lock);
 
+#if 0
     /*
      * Clear DOMAINCFG first: if firmware left DM=1, SMSICFGADDR is
      * locked read-only until DM is cleared back to 0.
@@ -170,12 +206,15 @@ static rt_err_t aplic_irq_init(struct rt_pic *pic)
     /* Clear all enable bits */
     for (i = 0; i < (_aplic.nsources + 31) / 32; i++)
         aplic_wr(0x1f00u + i * 4u, 0xffffffffu);
+#endif
 
     /* Program MSI address — points APLIC at the IMSIC base */
     aplic_config_msi_addr();
 
+#if 0
     /* Enable domain in MSI mode */
     aplic_wr(APLIC_DOMAINCFG, APLIC_DOMAINCFG_MSI);
+#endif
 
     rt_spin_unlock_irqrestore(&_aplic.lock, level);
 

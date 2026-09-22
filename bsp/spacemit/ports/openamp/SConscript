@@ -5,7 +5,7 @@ from building import *
 cwd = GetCurrentDir()
 
 if not GetDepend('BSP_USING_OPENAMP'):
-    Return('')
+    Return([])
 
 src = []
 CPPPATH = []

@@ -54,6 +54,9 @@ src += amp_src
 
 # ---- K3 OpenAMP driver ----
 src += [cwd + '/../drv_openamp.c']
+if GetDepend('BSP_USING_SPACEMIT_CRU_PROXY'):
+    src += [cwd + '/../drv_clk_service.c']
+    src += [cwd + '/../drv_reset_service.c']
 
 # ---- include paths ----
 # metal_base and metal_sys contain headers (e.g. time.h) that shadow system
@@ -66,6 +69,7 @@ LOCAL_CPPPATH = [
 CPPPATH += [
     amp_base + '/include',
     cwd + '/..',       # for drv_openamp.h
+    cwd + '/../../include',
 ]
 
 CPPDEFINES += ['METAL_INTERNAL', 'VQ_RX_EMPTY_NOTIFY=0']

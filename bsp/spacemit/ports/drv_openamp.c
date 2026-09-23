@@ -141,6 +141,7 @@ static void _mbox_rx_callback(struct rt_mbox_client *client, void *msg)
 {
     rt_sem_release(&_amp_dev.kick_sem);
 }
+
 /*
  * Notify callback invoked by open-amp when RT-Thread needs to kick Linux.
  * Send via mailbox to interrupt Linux.
@@ -325,6 +326,19 @@ static void _amp_thread(void *arg)
                           &dev->shbuf_io, &dev->shpool);
     if (ret) { LOG_E("rpmsg_init_vdev: %d", ret); goto err_vdev; }
 
+    ret = spacemit_clock_rpmsg_service_init(&dev->rvdev.rdev);
+    if (ret) {
+        LOG_E("clock RPMsg service init: %d", ret);
+        rpmsg_deinit_vdev(&dev->rvdev);
+        goto err_vdev;
+    }
+    ret = spacemit_reset_rpmsg_service_init(&dev->rvdev.rdev);
+    if (ret) {
+        LOG_E("reset RPMsg service init: %d", ret);
+        spacemit_clock_rpmsg_service_deinit();
+        rpmsg_deinit_vdev(&dev->rvdev);
+        goto err_vdev;
+    }
     LOG_I("OpenAMP initialized successfully");
 
     /* Service loop — process vring when kicked by Linux */

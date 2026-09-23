@@ -17,6 +17,8 @@
 
 /dts-v1/;
 
+#include "spacemit,k3-syscon.h"
+
 / {
 	#address-cells = <2>;
 	#size-cells = <2>;
@@ -323,6 +325,128 @@
 			memory-region = <&rtt_amp_rsc_table>, <&rtt_amp_vdev0vring0>,
 					<&rtt_amp_vdev0vring1>, <&rtt_amp_vdev0buffer>;
 			status = "okay";
+		};
+
+	};
+
+	cru_proxy: cru-proxy {
+		compatible = "spacemit,cru-proxy";
+		spacemit,client-id = <1>;
+		spacemit,rpc-timeout-ms = <1000>;
+		status = "disabled";
+
+		proxy_pll: pll {
+			#clock-cells = <1>;
+			spacemit,clock-provider-id = <0>;
+			spacemit,clock-count = <K3_PLL_NR_CLKS>;
+		};
+
+		proxy_mpmu: mpmu {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <1>;
+			spacemit,reset-provider-id = <0>;
+			spacemit,clock-count = <K3_MPMU_NR_CLKS>;
+			spacemit,reset-count = <K3_MPMU_NR_RESETS>;
+		};
+
+		proxy_apbc: apbc {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <2>;
+			spacemit,reset-provider-id = <1>;
+			spacemit,clock-count = <K3_APBC_NR_CLKS>;
+			spacemit,reset-count = <K3_APBC_NR_RESETS>;
+		};
+
+		proxy_apmu: apmu {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <3>;
+			spacemit,reset-provider-id = <2>;
+			spacemit,clock-count = <K3_APMU_NR_CLKS>;
+			spacemit,reset-count = <K3_APMU_NR_RESETS>;
+		};
+
+		proxy_dciu: dciu {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <4>;
+			spacemit,reset-provider-id = <3>;
+			spacemit,clock-count = <K3_DCIU_NR_CLKS>;
+			spacemit,reset-count = <K3_DCIU_NR_RESETS>;
+		};
+
+		proxy_rcpu_sysctrl: rcpu-sysctrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <5>;
+			spacemit,reset-provider-id = <4>;
+			spacemit,clock-count = <K3_RCPU_SYSCTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_SYSCTRL_NR_RESETS>;
+		};
+
+		proxy_rcpu_uartctrl: rcpu-uartctrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <6>;
+			spacemit,reset-provider-id = <5>;
+			spacemit,clock-count = <K3_RCPU_UARTCTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_UARTCTRL_NR_RESETS>;
+		};
+
+		proxy_rcpu_i2sctrl: rcpu-i2sctrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <7>;
+			spacemit,reset-provider-id = <6>;
+			spacemit,clock-count = <K3_RCPU_I2SCTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_I2SCTRL_NR_RESETS>;
+		};
+
+		proxy_rcpu_spictrl: rcpu-spictrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <8>;
+			spacemit,reset-provider-id = <7>;
+			spacemit,clock-count = <K3_RCPU_SPICTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_SPICTRL_NR_RESETS>;
+		};
+
+		proxy_rcpu_i2cctrl: rcpu-i2cctrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <9>;
+			spacemit,reset-provider-id = <8>;
+			spacemit,clock-count = <K3_RCPU_I2CCTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_I2CCTRL_NR_RESETS>;
+		};
+
+		proxy_rpmu: rpmu {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <10>;
+			spacemit,reset-provider-id = <9>;
+			spacemit,clock-count = <K3_RPMU_NR_CLKS>;
+			spacemit,reset-count = <K3_RPMU_NR_RESETS>;
+		};
+
+		proxy_rcpu_pwmctrl: rcpu-pwmctrl {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <11>;
+			spacemit,reset-provider-id = <10>;
+			spacemit,clock-count = <K3_RCPU_PWMCTRL_NR_CLKS>;
+			spacemit,reset-count = <K3_RCPU_PWMCTRL_NR_RESETS>;
+		};
+
+		proxy_apbc2: apbc2 {
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			spacemit,clock-provider-id = <12>;
+			spacemit,reset-provider-id = <11>;
+			spacemit,clock-count = <K3_APBC2_NR_CLKS>;
+			spacemit,reset-count = <K3_APBC2_NR_RESETS>;
 		};
 
 	};

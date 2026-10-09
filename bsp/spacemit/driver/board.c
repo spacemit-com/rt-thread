@@ -17,6 +17,58 @@
 #include "drv_uart.h"
 #include "tick.h"
 
+#ifdef BSP_USING_OPENAMP
+extern void *k3_openamp_get_rsc_table_va(void);
+extern rt_err_t k3_openamp_early_init_from_dts(const char *node_path);
+#define VIRTIO_CONFIG_STATUS_DRIVER_OK   0x04
+#endif
+
+/**
+ * @brief Wait for Linux to set virtio driver status to DRIVER_OK
+ *
+ * This allows RT-Thread to defer APLIC initialization until Linux is ready,
+ * avoiding interrupt-related race conditions during OpenAMP initialization.
+ *
+ * k3_resource_table layout (packed):
+ *   [0..15]  struct resource_table hdr  (ver + num + reserved[2])
+ *   [16..19] uint32_t offset[1]
+ *   [20..]   struct fw_rsc_vdev vdev:
+ *     +0  type        (uint32_t)
+ *     +4  id          (uint32_t)
+ *     +8  notifyid    (uint32_t)
+ *     +12 dfeatures   (uint32_t)
+ *     +16 gfeatures   (uint32_t)
+ *     +20 config_len  (uint32_t)
+ *     +24 status      (uint8_t)  → absolute offset 44 from rsc_table base
+ */
+static void wait_for_linux_driver_ready(void)
+{
+#ifdef BSP_USING_OPENAMP
+#define K3_RSC_VDEV_STATUS_OFF  44u
+    void *rsc_va = k3_openamp_get_rsc_table_va();
+
+    if (rsc_va)
+    {
+        volatile rt_uint8_t *status =
+            (volatile rt_uint8_t *)((rt_ubase_t)rsc_va + K3_RSC_VDEV_STATUS_OFF);
+
+        rt_kprintf("Waiting for Linux virtio driver ready...\n");
+
+        while (!(*status & VIRTIO_CONFIG_STATUS_DRIVER_OK))
+        {
+            /* Busy wait - Linux should set this shortly after boot */
+        }
+
+        rt_kprintf("Linux virtio driver ready (status=0x%02x)\n", *status);
+    }
+    else
+    {
+        rt_kprintf("WARNING: resource table not initialized, skipping Linux wait\n");
+    }
+#undef K3_RSC_VDEV_STATUS_OFF
+#endif
+}
+
 #ifdef RT_USING_SMART
 #include "riscv_mmu.h"
 #include "mmu.h"
@@ -86,6 +138,25 @@ void rt_hw_board_init(void)
     if (rt_fdt_unflatten() != RT_EOK)
     {
         rt_kprintf("ERROR: rt_fdt_unflatten failed — OFW drivers will not probe\n");
+    }
+#endif
+
+#ifdef BSP_USING_OPENAMP
+    /* ===== OpenAMP Early Initialization =====
+     * Parse DTS and initialize resource table BEFORE APLIC initialization.
+     * This allows Linux to read the resource table and prepare the virtio driver,
+     * and allows RT-Thread to wait for Linux to be ready before enabling interrupts. */
+    if (k3_openamp_early_init_from_dts("rtt-amp") == RT_EOK)
+    {
+        rt_kprintf("OpenAMP early init done\n");
+
+        /* Wait for Linux to set virtio driver status to DRIVER_OK.
+         * This ensures Linux is ready to handle interrupts before we initialize APLIC. */
+        wait_for_linux_driver_ready();
+    }
+    else
+    {
+        rt_kprintf("WARNING: OpenAMP early init failed - communication may not work\n");
     }
 #endif
 

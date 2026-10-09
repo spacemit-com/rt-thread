@@ -132,9 +132,145 @@ struct k3_openamp_dev {
     struct virtio_device        *vdev;
     struct rpmsg_virtio_device   rvdev;
     struct rpmsg_virtio_shm_pool shpool;
+
+    rt_bool_t                    early_init_done;
 };
 
 static struct k3_openamp_dev _amp_dev;
+
+/* ---------------------------------------------------------------------------
+ * Early initialization - parse DTS, map and initialize resource table before APLIC
+ * --------------------------------------------------------------------------- */
+/**
+ * @brief Early initialization of resource table from device tree
+ *
+ * This function should be called before APLIC initialization to:
+ * 1. Parse the DTS node to get memory-region addresses
+ * 2. Map the resource table, vring0, and vring1 physical addresses
+ * 3. Initialize the resource table with vring device addresses
+ * 4. Make it accessible for waiting on Linux driver status
+ *
+ * @param node_path Device tree node path (e.g., "/soc/rtt-amp" or "rtt-amp")
+ * @return RT_EOK on success, -RT_ERROR on failure
+ */
+rt_err_t k3_openamp_early_init_from_dts(const char *node_path)
+{
+    struct k3_openamp_dev *dev = &_amp_dev;
+    struct rt_ofw_node *np;
+    struct rt_ofw_node *mem_node;
+    rt_uint64_t rsc_table_pa, vring0_pa, vring1_pa;
+    rt_uint64_t size;
+    int ret;
+
+    if (dev->early_init_done) {
+        LOG_W("Early init already done");
+        return RT_EOK;
+    }
+
+#ifndef RT_USING_OFW
+    LOG_E("RT_USING_OFW not enabled, cannot parse DTS");
+    return -RT_ERROR;
+#endif
+
+    /* Find the OpenAMP device tree node */
+    np = rt_ofw_find_node_by_path(node_path);
+    if (!np) {
+        /* Try with /soc/ prefix if not found */
+        char full_path[64];
+        rt_snprintf(full_path, sizeof(full_path), "/soc/%s", node_path);
+        np = rt_ofw_find_node_by_path(full_path);
+    }
+
+    if (!np) {
+        LOG_E("Failed to find DTS node: %s", node_path);
+        return -RT_ERROR;
+    }
+
+    LOG_I("Early init: parsing DTS node %s", node_path);
+
+    /* Parse memory-region = <&rsc_table>, <&vring0>, <&vring1>, <&shbuf> */
+
+    /* [0] rsc_table */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 0);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[0] (rsc_table)");
+        return -RT_ERROR;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &rsc_table_pa, &size);
+    if (ret) {
+        LOG_E("Failed to get rsc_table address");
+        return -RT_ERROR;
+    }
+
+    /* [1] vring0 */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 1);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[1] (vring0)");
+        return -RT_ERROR;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &vring0_pa, &size);
+    if (ret) {
+        LOG_E("Failed to get vring0 address");
+        return -RT_ERROR;
+    }
+
+    /* [2] vring1 */
+    mem_node = rt_ofw_parse_phandle(np, "memory-region", 2);
+    if (!mem_node) {
+        LOG_E("Failed to parse memory-region[2] (vring1)");
+        return -RT_ERROR;
+    }
+    ret = rt_ofw_get_address(mem_node, 0, &vring1_pa, &size);
+    if (ret) {
+        LOG_E("Failed to get vring1 address");
+        return -RT_ERROR;
+    }
+
+    LOG_I("Early init: rsc_table PA 0x%016llx", rsc_table_pa);
+    LOG_I("Early init: vring0 PA 0x%016llx", vring0_pa);
+    LOG_I("Early init: vring1 PA 0x%016llx", vring1_pa);
+
+    /* Map resource table physical address */
+    dev->layout.rsc_table_pa = rsc_table_pa;
+    dev->layout.rsc_table_size = sizeof(struct k3_resource_table);
+    dev->layout.rsc_table_va = rt_ioremap_nocache((void *)rsc_table_pa,
+                                                   dev->layout.rsc_table_size);
+    if (!dev->layout.rsc_table_va) {
+        LOG_E("Failed to ioremap resource table at PA 0x%016llx", rsc_table_pa);
+        return -RT_ERROR;
+    }
+
+    LOG_I("Early init: rsc_table mapped to VA %p", dev->layout.rsc_table_va);
+
+    /* Store vring addresses and sizes for later use */
+    dev->layout.vring0_pa = vring0_pa;
+    dev->layout.vring0_size = size;  /* Size from DTS */
+    dev->layout.vring1_pa = vring1_pa;
+    dev->layout.vring1_size = size;  /* Size from DTS */
+
+    /* Fill resource table with vring device addresses */
+    _rsc_table.vdev.vring[0].da = (uint32_t)vring0_pa;
+    _rsc_table.vdev.vring[1].da = (uint32_t)vring1_pa;
+
+    /* Copy initialized resource table to shared memory */
+    rt_memcpy(dev->layout.rsc_table_va, &_rsc_table, sizeof(_rsc_table));
+
+    LOG_I("Early init: resource table initialized with vring0 da=0x%08x, vring1 da=0x%08x",
+          _rsc_table.vdev.vring[0].da, _rsc_table.vdev.vring[1].da);
+
+    dev->early_init_done = RT_TRUE;
+    return RT_EOK;
+}
+
+/**
+ * @brief Get virtual address of mapped resource table
+ *
+ * @return Virtual address of resource table, or RT_NULL if not initialized
+ */
+void *k3_openamp_get_rsc_table_va(void)
+{
+    return _amp_dev.layout.rsc_table_va;
+}
 
 /* Mailbox RX callback - called when Linux kicks us via mailbox */
 static void _mbox_rx_callback(struct rt_mbox_client *client, void *msg)
@@ -182,70 +318,48 @@ static int _openamp_dt_parse(struct rt_platform_device *pdev,
 
     /* memory-region = <&rsc_table>, <&vring0>, <&vring1>, <&shbuf> */
 
-    /* [0] rsc_table */
-    mem_node = rt_ofw_parse_phandle(np, "memory-region", 0);
-    if (!mem_node) {
-        LOG_E("Failed to parse memory-region[0] (rsc_table)");
+    /* Early init must be done - all addresses should be pre-loaded */
+    if (!_amp_dev.early_init_done) {
+        LOG_E("Early init required - call k3_openamp_early_init_from_dts() before probe");
         return -RT_ERROR;
     }
-    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
-    if (ret) {
-        LOG_E("Failed to get rsc_table address");
-        return -RT_ERROR;
-    }
-    layout->rsc_table_pa = addr;
-    layout->rsc_table_size = size;
-    layout->rsc_table_va = rt_ioremap_nocache((void *)addr, size);
-    if (!layout->rsc_table_va) {
-        LOG_E("Failed to ioremap rsc_table");
-        return -RT_ERROR;
-    }
-    LOG_I("rsc_table: PA 0x%016llx size 0x%llx -> VA %p",
-          addr, size, layout->rsc_table_va);
 
-    /* [1] vring0 */
-    mem_node = rt_ofw_parse_phandle(np, "memory-region", 1);
-    if (!mem_node) {
-        LOG_E("Failed to parse memory-region[1] (vring0)");
-        goto err_unmap_rsc;
+    /* [0] rsc_table - reuse early init mapping */
+    if (!layout->rsc_table_va) {
+        LOG_E("rsc_table not mapped in early init");
+        return -RT_ERROR;
     }
-    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
-    if (ret) {
-        LOG_E("Failed to get vring0 address");
-        goto err_unmap_rsc;
+    LOG_I("rsc_table: using early init mapping PA 0x%016llx -> VA %p",
+          layout->rsc_table_pa, layout->rsc_table_va);
+
+    /* [1] vring0 - reuse early init addresses */
+    if (!layout->vring0_pa || !layout->vring1_pa) {
+        LOG_E("vring addresses not set in early init");
+        return -RT_ERROR;
     }
-    layout->vring0_pa = addr;
-    layout->vring0_size = size;
-    layout->vring0_va = rt_ioremap_nocache((void *)addr, size);
+
+    LOG_I("vring0: using early init PA 0x%016llx size 0x%llx",
+          layout->vring0_pa, layout->vring0_size);
+    LOG_I("vring1: using early init PA 0x%016llx size 0x%llx",
+          layout->vring1_pa, layout->vring1_size);
+
+    /* Map vring0 virtual address */
+    layout->vring0_va = rt_ioremap_nocache((void *)layout->vring0_pa, layout->vring0_size);
     if (!layout->vring0_va) {
         LOG_E("Failed to ioremap vring0");
-        goto err_unmap_rsc;
+        return -RT_ERROR;
     }
-    LOG_I("vring0: PA 0x%016llx size 0x%llx -> VA %p",
-          addr, size, layout->vring0_va);
+    LOG_I("vring0: mapped to VA %p", layout->vring0_va);
 
-    /* [2] vring1 */
-    mem_node = rt_ofw_parse_phandle(np, "memory-region", 2);
-    if (!mem_node) {
-        LOG_E("Failed to parse memory-region[2] (vring1)");
-        goto err_unmap_vring0;
-    }
-    ret = rt_ofw_get_address(mem_node, 0, &addr, &size);
-    if (ret) {
-        LOG_E("Failed to get vring1 address");
-        goto err_unmap_vring0;
-    }
-    layout->vring1_pa = addr;
-    layout->vring1_size = size;
-    layout->vring1_va = rt_ioremap_nocache((void *)addr, size);
+    /* Map vring1 virtual address */
+    layout->vring1_va = rt_ioremap_nocache((void *)layout->vring1_pa, layout->vring1_size);
     if (!layout->vring1_va) {
         LOG_E("Failed to ioremap vring1");
         goto err_unmap_vring0;
     }
-    LOG_I("vring1: PA 0x%016llx size 0x%llx -> VA %p",
-          addr, size, layout->vring1_va);
+    LOG_I("vring1: mapped to VA %p", layout->vring1_va);
 
-    /* [3] vdev0buffer (shared buffer) */
+    /* [3] vdev0buffer (shared buffer) - parse from DTS */
     mem_node = rt_ofw_parse_phandle(np, "memory-region", 3);
     if (!mem_node) {
         LOG_E("Failed to parse memory-region[3] (shbuf)");
@@ -272,8 +386,8 @@ err_unmap_vring1:
     rt_iounmap(layout->vring1_va);
 err_unmap_vring0:
     rt_iounmap(layout->vring0_va);
-err_unmap_rsc:
-    rt_iounmap(layout->rsc_table_va);
+    /* Note: rsc_table_va is NOT unmapped here - it was mapped in early_init
+     * and will be cleaned up when the device is removed or on error in probe */
     return -RT_ERROR;
 }
 
@@ -289,15 +403,12 @@ static void _amp_thread(void *arg)
     struct k3_openamp_dev *dev = (struct k3_openamp_dev *)arg;
     int ret;
 
-    /* Fill resource table with DTS addresses and copy to shared memory */
-    _rsc_table.vdev.vring[0].da = (uint32_t)dev->layout.vring0_pa;
-    _rsc_table.vdev.vring[1].da = (uint32_t)dev->layout.vring1_pa;
-
-    /* Copy the filled resource table to shared memory where Linux can read it */
-    rt_memcpy(dev->layout.rsc_table_va, &_rsc_table, sizeof(_rsc_table));
-
-    /* Use the resource table from shared memory */
+    /* Resource table was already initialized in early_init with vring addresses.
+     * No need to fill or copy it again - just use the shared memory version. */
     struct k3_resource_table *shared_rsc = (struct k3_resource_table *)dev->layout.rsc_table_va;
+
+    LOG_I("Using resource table from early init: vring0 da=0x%08x, vring1 da=0x%08x",
+          shared_rsc->vdev.vring[0].da, shared_rsc->vdev.vring[1].da);
 
     dev->vdev = rproc_virtio_create_vdev(VIRTIO_DEV_DEVICE, VDEV_NOTIFYID,
                                           &shared_rsc->vdev, &dev->rsc_table_io,

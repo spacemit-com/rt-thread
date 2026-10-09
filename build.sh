@@ -284,6 +284,8 @@ function build_kernel()
 		fi
 	fi
 
+	scons --useconfig=.config
+
 	# Update rtconfig.py to use dynamic configuration
 	update_rtconfig
 

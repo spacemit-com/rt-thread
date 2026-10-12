@@ -368,7 +368,7 @@
 		compatible = "spacemit,cru-proxy";
 		spacemit,client-id = <1>;
 		spacemit,rpc-timeout-ms = <1000>;
-		status = "disabled";
+		status = "okay";
 
 		proxy_pll: pll {
 			#clock-cells = <1>;

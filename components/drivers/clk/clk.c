@@ -2503,16 +2503,14 @@ rt_err_t rt_ofw_clk_set_defaults(struct rt_ofw_node *np)
 static int list_clk(int argc, char **argv)
 {
     struct rt_clk_node *clk_np;
-    struct rt_clk_cell *cell, *parent;
-
-    rt_kprintf("%-*.s %-*.s %-*.s %-*.s %-*.s %-*.s Parent\n",
+    struct rt_clk_cell *cell, *parent_cell;
+    rt_kprintf("%-*s %-*s %-*s %-*s %-*s %-*s Parent\n",
                32, "Name",
                12, "Enable Count",
                13, "Prepare Count",
                11, "Rate",
                32, "Device ID",
                32, "Connection ID");
-
     clk_lock();
     rt_list_for_each_entry(clk_np, &_clk_node_nodes, parent.list)
     {
@@ -2520,16 +2518,12 @@ static int list_clk(int argc, char **argv)
         {
             rt_ubase_t  rate;
             const char *dev_id = "deviceless", *con_id = "no_connection_id";
-
             cell = clk_np->cells[i];
-
             if (!cell)
             {
                 continue;
             }
-
-            rate = cell->rate ?: rt_clk_cell_get_rate(cell);
-
+            rate = cell->rate ? cell->rate : rt_clk_cell_get_rate(cell);
             if (cell->clk)
             {
                 if (cell->clk->dev_id)
@@ -2541,21 +2535,18 @@ static int list_clk(int argc, char **argv)
                     con_id = cell->clk->con_id;
                 }
             }
-
-            parent = rt_clk_cell_get_parent(cell);
-
-            rt_kprintf("%-*.s %-12d %-13d %-11lu %-*.s %-*.s %s\n",
+            parent_cell = rt_clk_cell_get_parent(cell);
+            rt_kprintf("%-*s %-12d %-13d %-11lu %-*s %-*s %s\n",
                        32, cell->name,
                        cell->enable_count,
                        cell->prepare_count,
                        rate,
                        32, dev_id,
                        32, con_id,
-                       parent ? parent->name : RT_NULL);
+                       parent_cell ? parent_cell->name : "(none)");
         }
     }
     clk_unlock();
-
     return 0;
 }
 MSH_CMD_EXPORT(list_clk, dump all of clk information);

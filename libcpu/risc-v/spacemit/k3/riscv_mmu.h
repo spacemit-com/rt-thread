@@ -78,6 +78,12 @@
 #define RISCV_PBMT_NC    (1UL << 61)  /* 01: non-cacheable, idempotent (write-combine, DMA) */
 #define RISCV_PBMT_IO    (2UL << 61)  /* 10: non-cacheable, strongly ordered (device MMIO) */
 
+/* Aliases expected by libcpu/risc-v/common64/mmu.c */
+#define PTE_PBMT_PMA  RISCV_PBMT_PMA
+#define PTE_PBMT_NC   RISCV_PBMT_NC
+#define PTE_PBMT_IO   RISCV_PBMT_IO
+#define PTE_PBMT_MASK (RISCV_PBMT_PMA | RISCV_PBMT_NC | RISCV_PBMT_IO)
+
 #define MMU_MAP_K_DEVICE  (RISCV_PBMT_IO | PTE_G | PTE_A | PTE_D | PTE_W | PTE_R | PTE_V)
 #define MMU_MAP_K_RWCB    (RISCV_PBMT_PMA | PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)
 #define MMU_MAP_K_RW      (RISCV_PBMT_NC  | PTE_G | PTE_A | PTE_D | PTE_X | PTE_W | PTE_R | PTE_V)

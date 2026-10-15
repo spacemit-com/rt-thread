@@ -189,16 +189,3 @@ void rt_hw_board_init(void)
     rt_kprintf("heap: [0x%p - 0x%p]\n", RT_HW_HEAP_BEGIN, RT_HW_HEAP_END);
 #endif
 }
-
-void rt_hw_cpu_reset(void)
-{
-    /* Use SBI System Reset extension if available */
-    register rt_ubase_t a0 asm("a0") = 0; /* RESET_TYPE_COLD_REBOOT */
-    register rt_ubase_t a1 asm("a1") = 0;
-    register rt_ubase_t a7 asm("a7") = 0x53525354; /* SBI_EXT_SRST */
-    register rt_ubase_t a6 asm("a6") = 0;
-    asm volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7) : "memory");
-    while (1)
-        ;
-}
-MSH_CMD_EXPORT_ALIAS(rt_hw_cpu_reset, reboot, reset machine);

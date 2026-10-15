@@ -43,6 +43,21 @@ rt_inline void rt_hw_isb(void)
     __asm__ volatile(OPC_FENCE_I:::"memory");
 }
 
+rt_inline void rt_hw_wmb(void)
+{
+    __asm__ volatile("fence w,w":::"memory");
+}
+
+rt_inline void rt_hw_rmb(void)
+{
+    __asm__ volatile("fence r,r":::"memory");
+}
+
+rt_inline void rt_hw_cpu_relax(void)
+{
+    __asm__ volatile("nop" ::: "memory");
+}
+
 #ifdef ARCH_MM_MMU
 void rt_hw_percpu_hartid_init(rt_ubase_t *percpu_ptr, rt_ubase_t hartid);
 #endif

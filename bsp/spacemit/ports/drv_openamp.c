@@ -9,7 +9,12 @@
 #ifdef BSP_USING_OPENAMP
 
 #include <string.h>
-#include <rtdevice.h>
+/* <rtdevice.h> is deliberately not included here: under RT_USING_DM +
+ * RT_USING_VIRTIO it pulls in drivers/virtio.h, whose VIRTIO_F_* and
+ * VIRTIO_TRANSPORT_F_* macros are feature *bit numbers*, whereas OpenAMP's
+ * virtio.h defines the same names as *bit masks*. Both cannot coexist in one
+ * translation unit without silent miscomputation. Everything needed below is
+ * provided by the explicit platform/OFW/mailbox/ioremap headers. */
 #include <drivers/ofw.h>
 #include <drivers/ofw_io.h>
 #include <drivers/platform.h>

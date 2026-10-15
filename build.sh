@@ -11,7 +11,7 @@ export TOP_DIR=$(cd "$(dirname "$0")"; pwd)
 export CPU_DIR="${TOP_DIR}/libcpu/risc-v/spacemit"
 export BSP_ROOT_DIR="${TOP_DIR}/bsp/spacemit"
 export CONFIG_FILE="${TOP_DIR}/.build.config"
-export TOOLCHAIN_ARCHIVE="${TOP_DIR}/tools/toolchain/riscv64-unknown-linux-musl-rv64imafdcv-lp64d-20230222.tar.bz2"
+export TOOLCHAIN_ARCHIVE="${TOP_DIR}/../tools/toolchain/riscv64-unknown-linux-musl-rv64imafdcv-lp64d-20230222.tar.bz2"
 export TOOLCHAIN_DIR="${TOP_DIR}/tools/toolchain/riscv64-linux-musleabi_for_x86_64-pc-linux-gnu"
 
 function mk_error()
@@ -179,6 +179,7 @@ function setup_toolchain()
 
 	if [ ! -d "${TOOLCHAIN_DIR}" ]; then
 		mk_info "Extracting toolchain from ${TOOLCHAIN_ARCHIVE} ..."
+		mkdir -p "${TOP_DIR}/tools/toolchain/"
 		cd "${TOP_DIR}/tools/toolchain/"
 		tar -jxf "${TOOLCHAIN_ARCHIVE}"
 		if [ $? -ne 0 ]; then

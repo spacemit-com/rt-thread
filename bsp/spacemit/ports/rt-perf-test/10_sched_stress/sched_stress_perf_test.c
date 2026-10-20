@@ -13,7 +13,7 @@
 
 #define SCHED_STRESS_DURATION_MS       10000U
 #define SCHED_STRESS_PERIOD_MS         1U
-#define SCHED_STRESS_STACK_SIZE        4096
+#define SCHED_STRESS_STACK_SIZE        8192
 #define SCHED_STRESS_CTRL_PRIO         7
 #define SCHED_STRESS_IPC_PRIO          8
 #define SCHED_STRESS_BUSY_PRIO         15

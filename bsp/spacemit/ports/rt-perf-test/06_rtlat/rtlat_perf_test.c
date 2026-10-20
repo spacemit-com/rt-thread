@@ -14,7 +14,7 @@
 #include <spacemit_sdk_soc.h>
 
 #define RTLAT_SAMPLE_COUNT          1000U
-#define RTLAT_STACK_SIZE            4096
+#define RTLAT_STACK_SIZE            8192
 #define RTLAT_CTRL_PRIO             9
 #define RTLAT_WORKER_PRIO           8
 #define RTLAT_LOW_PRIO              15
@@ -33,6 +33,13 @@
 #endif
 
 #define RTLAT_ABS_DIFF(a, b)        (((a) > (b)) ? ((a) - (b)) : ((b) - (a)))
+/* Hard timers run in the CPU0 tick ISR, keep wakeup on the same CPU. */
+#define RTLAT_CPU                   0
+
+static void rtlat_bind_cpu(rt_thread_t thread)
+{
+    rt_thread_control(thread, RT_THREAD_CTRL_BIND_CPU, (void *)(rt_size_t)RTLAT_CPU);
+}
 
 struct rtlat_stat
 {
@@ -238,7 +245,8 @@ static void rtlat_ipc_worker(void *parameter)
             rtlat_signal_ticks = 0ULL;
         }
 #ifdef RT_USING_MESSAGEQUEUE
-        if (rt_mq_recv(&rtlat_mq, &msg, sizeof(msg), RT_WAITING_FOREVER) == RT_EOK) {
+        /* rt_mq_recv returns the message length, not RT_EOK */
+        if (rt_mq_recv(&rtlat_mq, &msg, sizeof(msg), RT_WAITING_FOREVER) >= 0) {
             if (!rtlat_running) {
                 break;
             }
@@ -330,6 +338,8 @@ static void rtlat_test_preempt(void)
         return;
     }
 
+    rtlat_bind_cpu(high_thread);
+    rtlat_bind_cpu(low_thread);
     rt_thread_startup(high_thread);
     rt_thread_startup(low_thread);
     rt_thread_mdelay(10);
@@ -378,6 +388,7 @@ static void rtlat_test_ipc(void)
     }
 
     rt_mutex_take(&rtlat_mutex, RT_WAITING_FOREVER);
+    rtlat_bind_cpu(worker);
     rt_thread_startup(worker);
     rt_thread_mdelay(10);
 
@@ -450,6 +461,7 @@ static void rtlat_test_irq_wakeup(void)
 
     rt_timer_init(&rtlat_irq_timer, "rtlirqtm", rtlat_irq_timer_cb, RT_NULL,
                   timer_tick, RT_TIMER_FLAG_PERIODIC | RT_TIMER_FLAG_HARD_TIMER);
+    rtlat_bind_cpu(worker);
     rt_thread_startup(worker);
     rt_timer_start(&rtlat_irq_timer);
 
@@ -541,6 +553,7 @@ static void rtlat_perf_test(int argc, char **argv)
         return;
     }
 
+    rtlat_bind_cpu(thread);
     rt_thread_startup(thread);
     rt_kprintf("[RTLAT] Background test thread started\n");
 }

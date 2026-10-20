@@ -1,0 +1,38 @@
+Import('rtconfig')
+from building import *
+
+cwd = GetCurrentDir()
+
+# main.c is excluded: applications/main.c already provides main().
+src = [
+    '01_ekf/ekf_perf_test.c',
+    '02_foc/foc_perf_test.c',
+    '03_signal/signal_perf_test.c',
+    '04_AHRS/ahrs_perf_test.c',
+    '05_memory/mem_perf_test.c',
+    '06_rtlat/rtlat_perf_test.c',
+    '08_mpc/mpc_perf_test.c',
+    '09_model_infer/simulate_model.c',
+    '10_sched_stress/sched_stress_perf_test.c',
+]
+
+CPPPATH = [cwd + '/include']
+
+group = DefineGroup('RtPerfTest', src, depend=[], CPPPATH=CPPPATH)
+
+if GetDepend('BSP_USING_OPENAMP'):
+    amp_base = cwd + '/../openamp/open-amp/lib'
+    metal_base = cwd + '/../openamp/libmetal/lib'
+    metal_sys = metal_base + '/system/rtthread'
+
+    src = [
+        '07_rpmsg/rpmsg_perf_test.c',
+        '07_rpmsg_send/rpmsg_send_test.c',
+    ]
+
+    group += DefineGroup('RtPerfRpmsg', src, depend=[],
+                         CPPPATH=[amp_base + '/include'],
+                         LOCAL_CPPPATH=[metal_base, metal_sys, amp_base],
+                         CPPDEFINES=['METAL_INTERNAL', 'VQ_RX_EMPTY_NOTIFY=0'])
+
+Return('group')

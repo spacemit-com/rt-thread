@@ -24,6 +24,25 @@ typedef struct {
     float dt;
 } ekf_filter_t;
 
+/* Scratch matrices, heap allocated to keep them off the thread stack. */
+typedef struct {
+    float x_pred[EKF_STATE_DIM];
+    float f[EKF_STATE_DIM][EKF_STATE_DIM];
+    float p_pred[EKF_STATE_DIM][EKF_STATE_DIM];
+    float temp_fp[EKF_STATE_DIM][EKF_STATE_DIM];
+    float y[EKF_MEAS_DIM];
+    float hp[EKF_MEAS_DIM][EKF_STATE_DIM];
+    float s[EKF_MEAS_DIM][EKF_MEAS_DIM];
+    float s_inv[EKF_MEAS_DIM][EKF_MEAS_DIM];
+    float pht[EKF_STATE_DIM][EKF_MEAS_DIM];
+    float k[EKF_STATE_DIM][EKF_MEAS_DIM];
+    float kh[EKF_STATE_DIM][EKF_STATE_DIM];
+    float i_kh[EKF_STATE_DIM][EKF_STATE_DIM];
+    float rot[EKF_STATE_DIM][EKF_STATE_DIM];
+    float temp[EKF_STATE_DIM][EKF_STATE_DIM];
+    float delta[EKF_STATE_DIM];
+} ekf_scratch_t;
+
 rt_inline float fast_absf(float value)
 {
     return (value >= 0.0f) ? value : -value;
@@ -52,14 +71,15 @@ static void ekf_print_fixed_4(rt_int32_t value)
     rt_kprintf("%d.%04d", integer, fraction);
 }
 
-static void ekf_additional_compute(const ekf_filter_t *filter, const float measurement[EKF_MEAS_DIM])
+static void ekf_additional_compute(const ekf_filter_t *filter, ekf_scratch_t *ws,
+                                   const float measurement[EKF_MEAS_DIM])
 {
     float omega = filter->x[0] * 0.1f - filter->x[1] * 0.05f + filter->x[2] * 0.02f;
     float c = cosf(omega);
     float s = sinf(omega);
-    float rot[EKF_STATE_DIM][EKF_STATE_DIM];
-    float temp[EKF_STATE_DIM][EKF_STATE_DIM];
-    float delta[EKF_STATE_DIM];
+    float (*rot)[EKF_STATE_DIM] = ws->rot;
+    float (*temp)[EKF_STATE_DIM] = ws->temp;
+    float *delta = ws->delta;
     int i, j, k;
 
     for (i = 0; i < EKF_STATE_DIM; i++) {
@@ -120,21 +140,22 @@ static void ekf_init(ekf_filter_t *filter)
     filter->dt = 0.01f;
 }
 
-static void ekf_step(ekf_filter_t *filter, const float measurement[EKF_MEAS_DIM])
+static void ekf_step(ekf_filter_t *filter, ekf_scratch_t *ws,
+                     const float measurement[EKF_MEAS_DIM])
 {
     float dt = filter->dt;
-    float x_pred[EKF_STATE_DIM];
-    float f[EKF_STATE_DIM][EKF_STATE_DIM];
-    float p_pred[EKF_STATE_DIM][EKF_STATE_DIM];
-    float temp_fp[EKF_STATE_DIM][EKF_STATE_DIM];
-    float y[EKF_MEAS_DIM];
-    float hp[EKF_MEAS_DIM][EKF_STATE_DIM];
-    float s[EKF_MEAS_DIM][EKF_MEAS_DIM];
-    float s_inv[EKF_MEAS_DIM][EKF_MEAS_DIM];
-    float pht[EKF_STATE_DIM][EKF_MEAS_DIM];
-    float k[EKF_STATE_DIM][EKF_MEAS_DIM];
-    float kh[EKF_STATE_DIM][EKF_STATE_DIM];
-    float i_kh[EKF_STATE_DIM][EKF_STATE_DIM];
+    float *x_pred = ws->x_pred;
+    float (*f)[EKF_STATE_DIM] = ws->f;
+    float (*p_pred)[EKF_STATE_DIM] = ws->p_pred;
+    float (*temp_fp)[EKF_STATE_DIM] = ws->temp_fp;
+    float *y = ws->y;
+    float (*hp)[EKF_STATE_DIM] = ws->hp;
+    float (*s)[EKF_MEAS_DIM] = ws->s;
+    float (*s_inv)[EKF_MEAS_DIM] = ws->s_inv;
+    float (*pht)[EKF_MEAS_DIM] = ws->pht;
+    float (*k)[EKF_MEAS_DIM] = ws->k;
+    float (*kh)[EKF_STATE_DIM] = ws->kh;
+    float (*i_kh)[EKF_STATE_DIM] = ws->i_kh;
     float innovation_norm = 0.0f;
     int i;
     int j;
@@ -239,7 +260,7 @@ static void ekf_step(ekf_filter_t *filter, const float measurement[EKF_MEAS_DIM]
         filter->x[i] += 0.0001f * innovation_norm * fast_absf(filter->x[i]);
     }
 
-    ekf_additional_compute(filter, measurement);
+    ekf_additional_compute(filter, ws, measurement);
 }
 
 static void generate_measurement(int index, float measurement[EKF_MEAS_DIM])
@@ -270,7 +291,8 @@ typedef struct {
 static void ekf_perf_thread_entry(void *parameter)
 {
     ekf_perf_thread_param_t *param = (ekf_perf_thread_param_t *)parameter;
-    ekf_filter_t filter;
+    ekf_filter_t *filter;
+    ekf_scratch_t *ws;
     float measurement[EKF_MEAS_DIM];
     rt_uint64_t compute_timer_ticks = 0;
 
@@ -278,7 +300,21 @@ static void ekf_perf_thread_entry(void *parameter)
     rt_kprintf("[EKF] compute frequency: 1000 Hz\n");
     rt_kprintf("[EKF] Use another shell command to interact with MSH while test runs\n\n");
 
-    ekf_init(&filter);
+    filter = (ekf_filter_t *)rt_malloc(sizeof(*filter));
+    ws = (ekf_scratch_t *)rt_malloc(sizeof(*ws));
+    if (filter == RT_NULL || ws == RT_NULL) {
+        rt_kprintf("[EKF] Failed to allocate filter state\n");
+        if (filter != RT_NULL) {
+            rt_free(filter);
+        }
+        if (ws != RT_NULL) {
+            rt_free(ws);
+        }
+        rt_free(param);
+        return;
+    }
+
+    ekf_init(filter);
 
     while (1) {
         rt_uint64_t compute_start;
@@ -286,7 +322,7 @@ static void ekf_perf_thread_entry(void *parameter)
 
         compute_start = SysTimer_GetLoadValue();
         generate_measurement((int)param->sample_index, measurement);
-        ekf_step(&filter, measurement);
+        ekf_step(filter, ws, measurement);
         compute_end = SysTimer_GetLoadValue();
         compute_timer_ticks += compute_end - compute_start;
 
@@ -299,11 +335,11 @@ static void ekf_perf_thread_entry(void *parameter)
             compute_avg_us = (rt_uint32_t)(compute_total_us / EKF_PRINT_INTERVAL);
 
             rt_kprintf("[EKF] Sample %u: x[0]=", param->sample_index);
-            ekf_print_fixed_4(ekf_to_fixed_4(filter.x[0]));
+            ekf_print_fixed_4(ekf_to_fixed_4(filter->x[0]));
             rt_kprintf(", x[1]=");
-            ekf_print_fixed_4(ekf_to_fixed_4(filter.x[1]));
+            ekf_print_fixed_4(ekf_to_fixed_4(filter->x[1]));
             rt_kprintf(", x[2]=");
-            ekf_print_fixed_4(ekf_to_fixed_4(filter.x[2]));
+            ekf_print_fixed_4(ekf_to_fixed_4(filter->x[2]));
             rt_kprintf(", compute_total_us=%llu, compute_avg_us=%u\n",
                        (unsigned long long)compute_total_us, compute_avg_us);
             compute_timer_ticks = 0;

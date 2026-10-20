@@ -143,6 +143,9 @@ struct k3_openamp_dev {
 
 static struct k3_openamp_dev _amp_dev;
 
+/* rpmsg device shared with service users */
+struct rpmsg_device *rpdev;
+
 /* ---------------------------------------------------------------------------
  * Early initialization - parse DTS, map and initialize resource table before APLIC
  * --------------------------------------------------------------------------- */
@@ -441,6 +444,8 @@ static void _amp_thread(void *arg)
     ret = rpmsg_init_vdev(&dev->rvdev, dev->vdev, NULL,
                           &dev->shbuf_io, &dev->shpool);
     if (ret) { LOG_E("rpmsg_init_vdev: %d", ret); goto err_vdev; }
+
+    rpdev = &dev->rvdev.rdev;
 
     ret = spacemit_clock_rpmsg_service_init(&dev->rvdev.rdev);
     if (ret) {

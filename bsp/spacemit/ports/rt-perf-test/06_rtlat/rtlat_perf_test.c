@@ -2,7 +2,7 @@
  * RT latency performance test
  *
  * Includes:
- * - 1 ms periodic task jitter
+ * - periodic task wakeup latency per thread (cyclictest-style absolute deadline)
  * - multi-thread priority preemption latency
  * - semaphore/mutex/mailbox/message queue wakeup latency
  * - interrupt-to-thread wakeup latency approximation by hard timer callback
@@ -11,7 +11,9 @@
 
 #include <rtthread.h>
 #include <rthw.h>
+#include <stdlib.h>
 #include <spacemit_sdk_soc.h>
+#include <drivers/clock_time.h>
 
 #define RTLAT_SAMPLE_COUNT          1000U
 #define RTLAT_STACK_SIZE            8192
@@ -27,6 +29,15 @@
 #define RTLAT_MBOX_SIZE             8U
 #define RTLAT_PRINT_EACH_RECORD     0
 #define RTLAT_PRINT_RECORDS         0
+#define RTLAT_WAKEUP_PERIOD_US      1000U
+#define RTLAT_WAKEUP_MAX_THREADS    16U
+#define RTLAT_WAKEUP_MAX_US         2000U
+#define RTLAT_WAKEUP_BUCKETS        (RTLAT_WAKEUP_MAX_US + 2U)
+#ifdef RT_USING_SMP
+#define RTLAT_CPU_NR                RT_CPUS_NR
+#else
+#define RTLAT_CPU_NR                1U
+#endif
 #ifdef RT_USING_MESSAGEQUEUE
 #define RTLAT_MQ_MSG_SIZE           sizeof(rt_uint32_t)
 #define RTLAT_MQ_POOL_SIZE          (RTLAT_MQ_MSG_SIZE * 8U + sizeof(void *) * 8U)
@@ -36,9 +47,14 @@
 /* Hard timers run in the CPU0 tick ISR, keep wakeup on the same CPU. */
 #define RTLAT_CPU                   0
 
-static void rtlat_bind_cpu(rt_thread_t thread)
+static void rtlat_bind_cpu(rt_thread_t thread, rt_uint32_t cpu)
 {
-    rt_thread_control(thread, RT_THREAD_CTRL_BIND_CPU, (void *)(rt_size_t)RTLAT_CPU);
+#ifdef RT_USING_SMP
+    rt_thread_control(thread, RT_THREAD_CTRL_BIND_CPU, (void *)(rt_size_t)cpu);
+#else
+    (void)thread;
+    (void)cpu;
+#endif
 }
 
 struct rtlat_stat
@@ -50,6 +66,29 @@ struct rtlat_stat
     rt_uint32_t max_records;
     rt_uint32_t samples;
 };
+
+struct rtlat_wakeup_ctx
+{
+    rt_uint32_t cpu;
+    rt_uint32_t samples;
+    rt_uint32_t missed;
+    rt_uint32_t done;
+    rt_uint32_t sleep_err;
+    rt_uint32_t skipped;
+    rt_uint64_t period_rd;
+    rt_uint64_t min_rd;
+    rt_uint64_t max_rd;
+    rt_uint64_t total_rd;
+    rt_uint32_t *hist;
+};
+
+static rt_uint32_t rtlat_wakeup_threads = 1U;
+static rt_uint32_t rtlat_wakeup_period_us = RTLAT_WAKEUP_PERIOD_US;
+static rt_uint32_t rtlat_wakeup_samples = RTLAT_SAMPLE_COUNT;
+static rt_uint32_t rtlat_wakeup_prio = RTLAT_WORKER_PRIO;
+static rt_uint32_t *rtlat_wakeup_cpu_map = RT_NULL;
+static rt_uint32_t rtlat_wakeup_cpu_cnt = 0U;
+static struct rt_semaphore rtlat_wakeup_done;
 
 static struct rt_semaphore rtlat_sem;
 static struct rt_mutex rtlat_mutex;
@@ -69,7 +108,6 @@ static rt_uint32_t rtlat_timer_count;
 static struct rtlat_stat rtlat_timer_stat;
 static volatile rt_bool_t rtlat_running;
 
-static rt_uint64_t rtlat_1ms_records[RTLAT_SAMPLE_COUNT];
 static rt_uint64_t rtlat_preempt_records[RTLAT_PREEMPT_ROUNDS];
 static rt_uint64_t rtlat_sem_records[RTLAT_IPC_ROUNDS];
 static rt_uint64_t rtlat_mutex_records[RTLAT_IPC_ROUNDS];
@@ -80,7 +118,6 @@ static rt_uint64_t rtlat_mq_records[RTLAT_IPC_ROUNDS];
 static rt_uint64_t rtlat_irq_records[RTLAT_SAMPLE_COUNT];
 static rt_uint64_t rtlat_timer_records[RTLAT_SAMPLE_COUNT];
 
-static struct rtlat_stat rtlat_1ms_stat = { .records = rtlat_1ms_records, .max_records = RTLAT_SAMPLE_COUNT };
 static struct rtlat_stat rtlat_preempt_stat = { .records = rtlat_preempt_records, .max_records = RTLAT_PREEMPT_ROUNDS };
 static struct rtlat_stat rtlat_ipc_stats[4] = {
     { .records = rtlat_sem_records, .max_records = RTLAT_IPC_ROUNDS },
@@ -294,27 +331,234 @@ static void rtlat_accuracy_timer_cb(void *parameter)
     rtlat_timer_count++;
 }
 
-static void rtlat_test_1ms_jitter(void)
+static void rtlat_wakeup_sleep(struct rtlat_wakeup_ctx *ctx, struct rt_clock_hrtimer *timer,
+                               rt_uint64_t deadline_rd)
 {
-    rt_uint64_t last_ticks;
-    rt_uint64_t now_ticks;
-    rt_uint64_t period_ticks = (rt_uint64_t)SOC_TIMER_FREQ * RTLAT_1MS_PERIOD_MS / 1000ULL;
+    rt_uint64_t now = rtlat_now_ticks();
+
+    if (deadline_rd > now) {
+        rt_uint64_t ns = (deadline_rd - now) * 1000000000ULL / SOC_TIMER_FREQ;
+        rt_err_t err;
+
+        if (ns == 0ULL) {
+            ns = 1ULL;
+        }
+        err = rt_clock_hrtimer_ndelay(timer, (unsigned long)ns);
+        if (err == -RT_EINVAL) {
+            /* shortcut: remaining time below clock resolution, wait one tick */
+            ns = 1000000000ULL / RT_TICK_PER_SECOND;
+            err = rt_clock_hrtimer_ndelay(timer, (unsigned long)ns);
+        }
+        if (err != RT_EOK) {
+            ctx->sleep_err++;
+        }
+    } else {
+        ctx->skipped++;
+    }
+}
+
+static void rtlat_wakeup_record(struct rtlat_wakeup_ctx *ctx, rt_uint64_t lat_rd)
+{
+    rt_uint32_t us = rtlat_ticks_to_us(lat_rd);
+
+    if (us > RTLAT_WAKEUP_MAX_US) {
+        us = RTLAT_WAKEUP_MAX_US + 1U;
+    }
+    ctx->hist[us]++;
+
+    if (lat_rd < ctx->min_rd) {
+        ctx->min_rd = lat_rd;
+    }
+    if (lat_rd > ctx->max_rd) {
+        ctx->max_rd = lat_rd;
+    }
+    ctx->total_rd += lat_rd;
+    ctx->done++;
+}
+
+static rt_uint32_t rtlat_wakeup_percentile(const struct rtlat_wakeup_ctx *ctx, rt_uint32_t pct)
+{
+    rt_uint32_t target;
+    rt_uint32_t acc = 0U;
     rt_uint32_t i;
 
-    rtlat_stat_reset(&rtlat_1ms_stat);
+    if (ctx->done == 0U) {
+        return 0U;
+    }
 
+    target = (ctx->done * pct + 99U) / 100U;
+    if (target == 0U) {
+        target = 1U;
+    }
+
+    for (i = 0U; i < RTLAT_WAKEUP_BUCKETS; i++) {
+        acc += ctx->hist[i];
+        if (acc >= target) {
+            return i;
+        }
+    }
+
+    return RTLAT_WAKEUP_MAX_US + 1U;
+}
+
+static void rtlat_wakeup_entry(void *parameter)
+{
+    struct rtlat_wakeup_ctx *ctx = (struct rtlat_wakeup_ctx *)parameter;
+    struct rt_clock_hrtimer timer;
+    rt_uint64_t next_rd;
+    rt_uint32_t i;
+
+    rt_clock_hrtimer_delay_init(&timer);
+
+    next_rd = rtlat_now_ticks();
     for (i = 0; i < RTLAT_1MS_WARMUP_COUNT; i++) {
-        rt_thread_mdelay(RTLAT_1MS_PERIOD_MS);
+        next_rd += ctx->period_rd;
+        rtlat_wakeup_sleep(ctx, &timer, next_rd);
     }
 
-    last_ticks = rtlat_now_ticks();
+    for (i = 0; i < ctx->samples; i++) {
+        rt_uint64_t wake_rd;
+        rt_int64_t lat_rd;
 
-    for (i = 0; i < RTLAT_SAMPLE_COUNT; i++) {
-        rt_thread_mdelay(RTLAT_1MS_PERIOD_MS);
-        now_ticks = rtlat_now_ticks();
-        rtlat_stat_add(&rtlat_1ms_stat, RTLAT_ABS_DIFF(now_ticks - last_ticks, period_ticks));
-        last_ticks = now_ticks;
+        next_rd += ctx->period_rd;
+        rtlat_wakeup_sleep(ctx, &timer, next_rd);
+
+        wake_rd = rtlat_now_ticks();
+        lat_rd = (rt_int64_t)(wake_rd - next_rd);
+        if (lat_rd < 0) {
+            lat_rd = 0;
+        }
+
+        if ((rt_uint64_t)lat_rd >= ctx->period_rd) {
+            ctx->missed++;
+        }
+        rtlat_wakeup_record(ctx, (rt_uint64_t)lat_rd);
     }
+
+    rt_clock_hrtimer_delay_detach(&timer);
+    rt_sem_release(&rtlat_wakeup_done);
+}
+
+static void rtlat_print_wakeup(const struct rtlat_wakeup_ctx *ctx, rt_uint32_t count)
+{
+    rt_uint32_t i;
+
+    for (i = 0U; i < count; i++) {
+        const struct rtlat_wakeup_ctx *c = &ctx[i];
+
+        if (c->done == 0U) {
+            continue;
+        }
+
+        rt_kprintf("[RTLAT] cpu%u samples=%u missed=%u min=%u avg=%u p50=%u p90=%u p99=%u max=%u us sleep_err=%u skipped=%u\n",
+                   c->cpu,
+                   c->done,
+                   c->missed,
+                   rtlat_ticks_to_us(c->min_rd),
+                   rtlat_ticks_to_us(c->total_rd / c->done),
+                   rtlat_wakeup_percentile(c, 50U),
+                   rtlat_wakeup_percentile(c, 90U),
+                   rtlat_wakeup_percentile(c, 99U),
+                   rtlat_ticks_to_us(c->max_rd),
+                   c->sleep_err,
+                   c->skipped);
+    }
+}
+
+static void rtlat_test_wakeup_latency(void)
+{
+    struct rtlat_wakeup_ctx *ctx;
+    rt_thread_t *threads;
+    rt_uint32_t hist_size;
+    rt_uint32_t created = 0U;
+    rt_uint32_t i;
+
+    ctx = (struct rtlat_wakeup_ctx *)rt_malloc(sizeof(struct rtlat_wakeup_ctx) * rtlat_wakeup_threads);
+    threads = (rt_thread_t *)rt_malloc(sizeof(rt_thread_t) * rtlat_wakeup_threads);
+    if (ctx == RT_NULL || threads == RT_NULL) {
+        rt_kprintf("[RTLAT] wakeup latency alloc failed\n");
+        if (ctx != RT_NULL) {
+            rt_free(ctx);
+        }
+        if (threads != RT_NULL) {
+            rt_free(threads);
+        }
+        return;
+    }
+
+    rt_memset(ctx, 0, sizeof(struct rtlat_wakeup_ctx) * rtlat_wakeup_threads);
+    rt_memset(threads, 0, sizeof(rt_thread_t) * rtlat_wakeup_threads);
+    hist_size = RTLAT_WAKEUP_BUCKETS * sizeof(rt_uint32_t);
+
+    for (i = 0U; i < rtlat_wakeup_threads; i++) {
+        ctx[i].cpu = (rtlat_wakeup_cpu_map != RT_NULL)
+                         ? rtlat_wakeup_cpu_map[i % rtlat_wakeup_cpu_cnt]
+                         : (i % RTLAT_CPU_NR);
+        ctx[i].samples = rtlat_wakeup_samples;
+        ctx[i].period_rd = (rt_uint64_t)rtlat_wakeup_period_us * SOC_TIMER_FREQ / 1000000ULL;
+        ctx[i].min_rd = 0xffffffffffffffffULL;
+        ctx[i].hist = (rt_uint32_t *)rt_malloc(hist_size);
+        if (ctx[i].hist == RT_NULL) {
+            rt_kprintf("[RTLAT] wakeup latency hist alloc failed\n");
+            goto out;
+        }
+        rt_memset(ctx[i].hist, 0, hist_size);
+    }
+
+    rt_kprintf("[RTLAT] wakeup latency threads=%u period=%u us samples=%u priority=%u cpu_map=",
+               rtlat_wakeup_threads, rtlat_wakeup_period_us, rtlat_wakeup_samples, rtlat_wakeup_prio);
+    for (i = 0U; i < rtlat_wakeup_threads; i++) {
+        rt_kprintf("%s%u", (i == 0U) ? "" : ",", ctx[i].cpu);
+    }
+    rt_kprintf("\n");
+
+    rt_sem_init(&rtlat_wakeup_done, "rtlwkd", 0, RT_IPC_FLAG_PRIO);
+
+    for (i = 0U; i < rtlat_wakeup_threads; i++) {
+        char name[RT_NAME_MAX];
+
+        rt_snprintf(name, sizeof(name), "rtlwk%u", i);
+        threads[i] = rt_thread_create(name, rtlat_wakeup_entry, &ctx[i],
+                                      RTLAT_STACK_SIZE, rtlat_wakeup_prio, RTLAT_TIMESLICE);
+        if (threads[i] == RT_NULL) {
+            rt_kprintf("[RTLAT] wakeup latency thread create failed\n");
+            break;
+        }
+        rtlat_bind_cpu(threads[i], ctx[i].cpu);
+        rt_thread_startup(threads[i]);
+        created++;
+    }
+
+    {
+        rt_uint32_t per_ms = (rtlat_wakeup_period_us / 1000U) + 1U;
+        rt_tick_t timeout = rt_tick_from_millisecond(rtlat_wakeup_samples * per_ms * 3U + 5000U);
+
+        for (i = 0U; i < created; i++) {
+            if (rt_sem_take(&rtlat_wakeup_done, timeout) != RT_EOK) {
+                /* Workers may still reference ctx, do not free here */
+                rt_kprintf("[RTLAT] wakeup latency wait timeout, buffers not freed\n");
+                return;
+            }
+        }
+    }
+
+    rtlat_print_wakeup(ctx, rtlat_wakeup_threads);
+
+    rt_sem_detach(&rtlat_wakeup_done);
+
+out:
+    if (rtlat_wakeup_cpu_map != RT_NULL) {
+        rt_free(rtlat_wakeup_cpu_map);
+        rtlat_wakeup_cpu_map = RT_NULL;
+        rtlat_wakeup_cpu_cnt = 0U;
+    }
+    for (i = 0U; i < rtlat_wakeup_threads; i++) {
+        if (ctx[i].hist != RT_NULL) {
+            rt_free(ctx[i].hist);
+        }
+    }
+    rt_free(ctx);
+    rt_free(threads);
 }
 
 static void rtlat_test_preempt(void)
@@ -338,8 +582,8 @@ static void rtlat_test_preempt(void)
         return;
     }
 
-    rtlat_bind_cpu(high_thread);
-    rtlat_bind_cpu(low_thread);
+    rtlat_bind_cpu(high_thread, RTLAT_CPU);
+    rtlat_bind_cpu(low_thread, RTLAT_CPU);
     rt_thread_startup(high_thread);
     rt_thread_startup(low_thread);
     rt_thread_mdelay(10);
@@ -388,7 +632,7 @@ static void rtlat_test_ipc(void)
     }
 
     rt_mutex_take(&rtlat_mutex, RT_WAITING_FOREVER);
-    rtlat_bind_cpu(worker);
+    rtlat_bind_cpu(worker, RTLAT_CPU);
     rt_thread_startup(worker);
     rt_thread_mdelay(10);
 
@@ -461,7 +705,7 @@ static void rtlat_test_irq_wakeup(void)
 
     rt_timer_init(&rtlat_irq_timer, "rtlirqtm", rtlat_irq_timer_cb, RT_NULL,
                   timer_tick, RT_TIMER_FLAG_PERIODIC | RT_TIMER_FLAG_HARD_TIMER);
-    rtlat_bind_cpu(worker);
+    rtlat_bind_cpu(worker, RTLAT_CPU);
     rt_thread_startup(worker);
     rt_timer_start(&rtlat_irq_timer);
 
@@ -501,7 +745,6 @@ static void rtlat_test_timer_accuracy(void)
 static void rtlat_print_all_results(void)
 {
     rt_kprintf("\n[RTLAT] RT latency performance test results\n");
-    rtlat_print_result("1ms task jitter", &rtlat_1ms_stat);
     rtlat_print_result("prio preempt", &rtlat_preempt_stat);
     rtlat_print_result("semaphore", &rtlat_ipc_stats[0]);
     rtlat_print_result("mutex", &rtlat_ipc_stats[1]);
@@ -518,9 +761,10 @@ static void rtlat_print_all_results(void)
 static void rtlat_thread_entry(void *parameter)
 {
     rt_kprintf("\n[RTLAT] RT latency performance test started\n");
-    rt_kprintf("[RTLAT] samples=%u, period=%u ms\n\n", RTLAT_SAMPLE_COUNT, RTLAT_1MS_PERIOD_MS);
+    rt_kprintf("[RTLAT] wakeup samples=%u, period=%u us, threads=%u\n\n",
+               rtlat_wakeup_samples, rtlat_wakeup_period_us, rtlat_wakeup_threads);
 
-    rtlat_test_1ms_jitter();
+    rtlat_test_wakeup_latency();
     rtlat_test_preempt();
     rtlat_test_ipc();
     rtlat_test_irq_wakeup();
@@ -531,14 +775,94 @@ static void rtlat_thread_entry(void *parameter)
     (void)parameter;
 }
 
+static int rtlat_parse_cpu_list(const char *arg)
+{
+    rt_uint32_t *map;
+    rt_uint32_t cnt = 0U;
+    const char *p = arg;
+
+    map = (rt_uint32_t *)rt_malloc(sizeof(rt_uint32_t) * RTLAT_CPU_NR);
+    if (map == RT_NULL) {
+        return -RT_ENOMEM;
+    }
+
+    while (*p != '\0' && cnt < RTLAT_CPU_NR) {
+        char *end = RT_NULL;
+        unsigned long cpu = strtoul(p, &end, 10);
+
+        if (end == p || cpu >= RTLAT_CPU_NR) {
+            rt_free(map);
+            return -RT_EINVAL;
+        }
+        map[cnt++] = (rt_uint32_t)cpu;
+        p = end;
+        if (*p == ',') {
+            p++;
+        }
+    }
+
+    if (cnt == 0U) {
+        rt_free(map);
+        return -RT_EINVAL;
+    }
+
+    if (rtlat_wakeup_cpu_map != RT_NULL) {
+        rt_free(rtlat_wakeup_cpu_map);
+    }
+    rtlat_wakeup_cpu_map = map;
+    rtlat_wakeup_cpu_cnt = cnt;
+    return RT_EOK;
+}
+
 static void rtlat_perf_test(int argc, char **argv)
 {
     rt_thread_t thread;
-    (void)argc;
-    (void)argv;
+    int i;
 
     if (rt_thread_find("rtlat") != RT_NULL) {
         rt_kprintf("[RTLAT] Background test already running\n");
+        return;
+    }
+
+    rtlat_wakeup_threads = 1U;
+    rtlat_wakeup_period_us = RTLAT_WAKEUP_PERIOD_US;
+    rtlat_wakeup_samples = RTLAT_SAMPLE_COUNT;
+    rtlat_wakeup_prio = RTLAT_WORKER_PRIO;
+
+    for (i = 1; i < argc; i++) {
+        if (rt_strcmp(argv[i], "-t") == 0 && (i + 1) < argc) {
+            rtlat_wakeup_threads = (rt_uint32_t)strtoul(argv[++i], RT_NULL, 0);
+        } else if (rt_strcmp(argv[i], "-i") == 0 && (i + 1) < argc) {
+            rtlat_wakeup_period_us = (rt_uint32_t)strtoul(argv[++i], RT_NULL, 0);
+        } else if (rt_strcmp(argv[i], "-l") == 0 && (i + 1) < argc) {
+            rtlat_wakeup_samples = (rt_uint32_t)strtoul(argv[++i], RT_NULL, 0);
+        } else if (rt_strcmp(argv[i], "-p") == 0 && (i + 1) < argc) {
+            rtlat_wakeup_prio = (rt_uint32_t)strtoul(argv[++i], RT_NULL, 0);
+        } else if (rt_strcmp(argv[i], "-a") == 0 && (i + 1) < argc) {
+            if (rtlat_parse_cpu_list(argv[++i]) != RT_EOK) {
+                rt_kprintf("[RTLAT] invalid cpu list\n");
+                return;
+            }
+        } else {
+            rt_kprintf("Usage: rtlat_perf [-t threads] [-i period_us] [-l samples] [-a cpu_list] [-p priority]\n");
+            return;
+        }
+    }
+
+    if (rtlat_wakeup_threads == 0U || rtlat_wakeup_threads > RTLAT_WAKEUP_MAX_THREADS) {
+        rt_kprintf("[RTLAT] threads must be 1..%u\n", RTLAT_WAKEUP_MAX_THREADS);
+        return;
+    }
+    if (rtlat_wakeup_period_us == 0U) {
+        rt_kprintf("[RTLAT] period must be >= 1 us\n");
+        return;
+    }
+    if (rtlat_wakeup_samples == 0U || rtlat_wakeup_samples > 100000U) {
+        rt_kprintf("[RTLAT] samples must be 1..100000\n");
+        return;
+    }
+    if (rtlat_wakeup_prio >= RT_THREAD_PRIORITY_MAX) {
+        rt_kprintf("[RTLAT] priority must be 0..%u\n", RT_THREAD_PRIORITY_MAX - 1U);
         return;
     }
 
@@ -553,7 +877,7 @@ static void rtlat_perf_test(int argc, char **argv)
         return;
     }
 
-    rtlat_bind_cpu(thread);
+    rtlat_bind_cpu(thread, RTLAT_CPU);
     rt_thread_startup(thread);
     rt_kprintf("[RTLAT] Background test thread started\n");
 }

@@ -61,4 +61,14 @@ config BSP_USING_HWSPINLOCK
       It matches the "spacemit,hwspinlock" node through the platform bus, and
       so requires the OFW device model.
 
+config BSP_USING_PWM
+    bool "Enable K3 PWM controller"
+    depends on RT_USING_OFW && BSP_USING_SPACEMIT_CRU_PROXY && BSP_USING_OPENAMP
+    select RT_USING_PWM
+    select BSP_USING_PINCTRL
+    default n
+    help
+      Register one PWM device per enabled device-tree node. Each device
+      exposes channel 1 and uses the clock/reset proxy and pinctrl providers.
+
 endmenu

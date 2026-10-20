@@ -24,6 +24,9 @@ if GetDepend('BSP_USING_HWSPINLOCK'):
 if GetDepend('RT_USING_OFW') and GetDepend('DTB_BUILDIN_KERNEL'):
     src += ['dtb.S']
 
+if GetDepend('BSP_USING_PWM'):
+    src += SConscript('pwm/SConscript')
+
 # Remove drv_mbox.c from auto-compilation and add conditionally
 src = [f for f in src if not str(f).endswith('drv_mbox.c')]
 if GetDepend('BSP_USING_MAILBOX'):

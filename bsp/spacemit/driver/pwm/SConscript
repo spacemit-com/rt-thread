@@ -1,0 +1,8 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = Glob('*.c')
+group = DefineGroup('K3 PWM', src, depend=['BSP_USING_PWM'],
+                    CPPPATH=[cwd, cwd + '/../', cwd + '/../../include'])
+
+Return('group')

@@ -3,7 +3,7 @@ from building import *
 cwd = GetCurrentDir()
 src = ['spacemit_proxy_transport.c', 'spacemit_cru_proxy.c',
        'spacemit_clock_proxy.c', 'spacemit_reset_proxy.c',
-       'spacemit_proxy_msh.c']
+       'spacemit_proxy_ready.c', 'spacemit_proxy_msh.c']
 
 group = DefineGroup('SpacemiT CRU Proxy', src,
                     depend=['BSP_USING_SPACEMIT_CRU_PROXY'],

@@ -1,0 +1,7 @@
+menuconfig RT_USING_BENCHMARK
+    bool "Enable lmbench and tinymembench"
+    select RT_USING_POSIX_PIPE
+    default n
+    help
+      Build the lmbench microbenchmarks and tinymembench. The pipe
+      benchmarks need the RT-Thread POSIX pipe implementation.

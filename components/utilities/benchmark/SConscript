@@ -1,0 +1,17 @@
+from building import *
+import os
+
+cwd = GetCurrentDir()
+src = Glob("tinymembench/*.c") + Glob("tinymembench/*.S") + Glob("lmbench/*.c")
+
+# lmb_pipe needs the RT-Thread POSIX pipe implementation
+if not GetDepend("RT_USING_POSIX_PIPE"):
+    SrcRemove(src, ["lmbench/lmb_pipe.c"])
+    SrcRemove(src, ["lmbench/lmb_bw_pipe.c"])
+    SrcRemove(src, ["lmbench/lmb_ctx_pipe.c"])
+
+CPPPATH = [os.path.join(cwd, "common"), os.path.join(cwd, "tinymembench")]
+
+group = DefineGroup("Benchmark", src, depend=["RT_USING_BENCHMARK"], CPPPATH=CPPPATH)
+
+Return("group")

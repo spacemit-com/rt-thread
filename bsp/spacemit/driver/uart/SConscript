@@ -1,0 +1,11 @@
+from building import *
+
+cwd = GetCurrentDir()
+paths = [cwd, cwd + '/../', cwd + '/../../include']
+
+group = DefineGroup('K3 UART', ['drv_uart.c'], depend=['BSP_USING_UART'],
+                    CPPPATH=paths)
+group += DefineGroup('K3 UART tests', ['drv_uart_test.c'],
+                     depend=['BSP_USING_UART_TEST'], CPPPATH=paths)
+
+Return('group')

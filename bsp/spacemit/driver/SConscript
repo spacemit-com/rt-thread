@@ -24,6 +24,9 @@ if GetDepend('BSP_USING_HWSPINLOCK'):
 if GetDepend('RT_USING_OFW') and GetDepend('DTB_BUILDIN_KERNEL'):
     src += ['dtb.S']
 
+if GetDepend('BSP_USING_UART'):
+    src += SConscript('uart/SConscript')
+
 if GetDepend('BSP_USING_PWM'):
     src += SConscript('pwm/SConscript')
 

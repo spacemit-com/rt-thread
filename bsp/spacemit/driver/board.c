@@ -14,7 +14,7 @@
 #endif
 
 #include "board.h"
-#include "drv_uart.h"
+#include "uart/drv_uart.h"
 #include "tick.h"
 
 #ifdef BSP_USING_OPENAMP

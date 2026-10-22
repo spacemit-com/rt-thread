@@ -1,20 +1,21 @@
 menu "SpacemiT K3 BSP drivers"
 
-config BSP_USING_UART0
-    bool "Enable UART0 (console, 0xd4017000)"
+config BSP_USING_UART
+    bool "Enable K3 UART driver"
+    depends on RT_USING_SERIAL && RT_USING_OFW
+    depends on BSP_USING_SPACEMIT_CRU_PROXY && BSP_USING_OPENAMP
     default y
 
-config BSP_USING_UART2
-    bool "Enable UART2 (0xd4017100)"
+config BSP_USING_UART_TEST
+    bool "Enable K3 UART shell tests"
+    depends on BSP_USING_UART && RT_USING_FINSH
     default n
-
-config BSP_USING_UART3
-    bool "Enable UART3 (0xd4017200)"
-    default n
-
-config BSP_USING_UART4
-    bool "Enable UART4 (0xd4017300)"
-    default n
+    help
+      Build the uart_test command for external loopback, configuration checks
+      and two-board UART1 RTS/CTS aging. Aging runs in a background thread
+      with a 16 KiB stack and defaults to 1000 rounds. Both boards must enable
+      this option to run the flow test. This option only builds the test
+      tool; it does not change the UART driver or its status interface.
 
 config BSP_USING_MAILBOX
     bool "Enable SpacemiT K3 Mailbox"

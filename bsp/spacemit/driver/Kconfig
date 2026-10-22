@@ -181,4 +181,20 @@ config BSP_USING_TIMER_TEST
       command (dump / count / oneshot / period / api / irqscan).
       Default off: it is a bring-up aid, not part of a product image.
 
+config BSP_USING_WDT
+    bool "Enable K3 watchdog (WDT inside TIMERS2)"
+    depends on RT_USING_OFW && RT_USING_CLK && RT_USING_RESET && BSP_USING_TIMER
+    select RT_USING_WDT
+    default n
+    help
+      SpacemiT K3 watchdog, driver/watchdog/k3_wdt.c.  It lives in the same
+      register block as BSP_USING_TIMER, so that option must be enabled too,
+      but the two drivers are independent: the timer driver never touches
+      the watchdog registers and vice versa.
+      The watchdog is not armed at probe time: RT_DEVICE_CTRL_WDT_START or
+      `k3_wdt start` arms it.  An expiry resets the whole SoC, which also
+      restarts Linux.
+      MPMU_APRR.WDTR is intentionally left alone: that bit belongs to the
+      Linux restart handshake.
+
 endmenu

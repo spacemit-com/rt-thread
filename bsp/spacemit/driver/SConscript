@@ -43,6 +43,9 @@ if GetDepend('BSP_USING_SPI'):
 if GetDepend('BSP_USING_TIMER'):
     src += SConscript('timer/SConscript')
 
+if GetDepend('BSP_USING_WDT'):
+    src += SConscript('watchdog/SConscript')
+
 # Remove drv_mbox.c from auto-compilation and add conditionally
 src = [f for f in src if not str(f).endswith('drv_mbox.c')]
 if GetDepend('BSP_USING_MAILBOX'):

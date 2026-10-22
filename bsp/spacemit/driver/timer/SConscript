@@ -5,6 +5,10 @@ Import('RTT_ROOT')
 
 cwd     = GetCurrentDir()
 src     = Glob('*.c')
+# The self-test command is a bring-up aid, not part of a product image.
+if not GetDepend('BSP_USING_TIMER_TEST'):
+    src = [f for f in src if not str(f).endswith('k3_timer_test.c')]
+
 CPPPATH = [cwd, os.path.join(RTT_ROOT, 'components/drivers/pic')]
 
 group = DefineGroup('K3 timer', src, depend=['BSP_USING_TIMER'], CPPPATH=CPPPATH)

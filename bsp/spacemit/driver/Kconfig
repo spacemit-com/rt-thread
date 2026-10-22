@@ -172,4 +172,13 @@ config BSP_USING_TIMER
       TIMERS2 and above are unused by Linux and safe to hand to the RTOS
       domain.
 
+config BSP_USING_TIMER_TEST
+    bool "Enable K3 timer self-test command (msh: k3_timer)"
+    depends on BSP_USING_TIMER && RT_USING_FINSH && RT_USING_MSH
+    default n
+    help
+      Build driver/timer/k3_timer_test.c, which exports the `k3_timer` msh
+      command (dump / count / oneshot / period / api / irqscan).
+      Default off: it is a bring-up aid, not part of a product image.
+
 endmenu

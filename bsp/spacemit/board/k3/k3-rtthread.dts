@@ -1067,6 +1067,68 @@
 			status = "okay";
 		};
 
+		/*
+		 * APB TIMERS2 block, owned by the RTOS domain in AMP.
+		 *
+		 * Verified unused by Linux: k3.dtsi declares only timer0@d4016000
+		 * (TIMERS1, the clocksource) and watchdog@d4014000 (TIMERS0).  On a
+		 * running Bianbu image clk_summary reports timers2_clk /
+		 * timers2_bus_clk as prepare=0 enable=0 deviceless, and the block
+		 * registers read back zero.  TIMERS3..TIMERS7 are in the same state.
+		 *
+		 * The WDT inside this block is claimed here instead of Linux WDT0,
+		 * so Linux keeps its own watchdog node untouched.
+		 *
+		 * APLIC source numbers are now confirmed from the SpacemiT interrupt
+		 * allocation table (PLIC sheet):
+		 *   aplic_int[171/172/173] = m1_timer2_1_irq/_2_irq/_3_irq  -> counters 0..2
+		 *   aplic_int[178/179]     = m1_timer2_wdt_irq0/_1        -> WDT point1/point2
+		 *     (measured: 178 fires first at the match1 point, i.e. pretimeout;
+		 *      179 fires at the match2 point, i.e. the expiry/reset one)
+		 * Each counter has its OWN interrupt line, the block does not share one.
+		 * The old guess of 27 was wrong: 27/28 belong to TIMERS1, which is the
+		 * Linux clocksource block - never unmask them from this side.
+		 *
+		 * Both nodes are disabled by default, like the PWM ones above: the
+		 * platform bus skips a disabled node, so a board that has not been
+		 * granted TIMERS2 in the AMP partition table keeps the drivers
+		 * quiet.  Enable them (status = "okay") only on a board where the
+		 * RTOS domain really owns the block.
+		 */
+		timer2: timer@d4031800 {
+			compatible = "spacemit,k3-timer";
+			reg = <0x0 0xd4031800 0x0 0x400>;
+			spacemit,timer-id = <2>;
+			spacemit,timer-counters = <3>;
+			spacemit,timer-fastclk-frequency = <1000000>;
+			spacemit,timer-apb-frequency = <102400000>;
+			clocks = <&proxy_apbc CLK_APBC_TIMERS2>,
+				 <&proxy_apbc CLK_APBC_TIMERS2_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TIMERS2>;
+			interrupt-parent = <&saplic>;
+			/* counter0/1/2  ->  171 / 172 / 173, level high */
+			interrupts = <171 4>, <172 4>, <173 4>;
+			status = "disabled";
+		};
+
+		/* Watchdog inside TIMERS2, driven by the K3 RT-Thread driver. */
+		wdt2: watchdog@d4031800 {
+			compatible = "spacemit,k3-wdt";
+			reg = <0x0 0xd4031800 0x0 0x400>;
+			spacemit,timeout-seconds = <60>;
+			clocks = <&proxy_apbc CLK_APBC_TIMERS2>,
+				 <&proxy_apbc CLK_APBC_TIMERS2_BUS>;
+			clock-names = "func", "bus";
+			interrupt-parent = <&saplic>;
+			/* 178 = WDT point1 (pretimeout), 179 = WDT point2 (expiry/reset)
+			 * Confirmed on hardware with `k3_wdt pretimeout 5 30`: the line that
+			 * fires at the earlier match point is 178.  The driver attaches the
+			 * same handler to both, so the order is documentation only. */
+			interrupts = <178 4>, <179 4>;
+			status = "disabled";
+		};
+
 	};
 
 	cru_proxy: cru-proxy {

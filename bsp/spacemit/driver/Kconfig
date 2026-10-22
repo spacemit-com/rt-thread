@@ -197,4 +197,14 @@ config BSP_USING_WDT
       MPMU_APRR.WDTR is intentionally left alone: that bit belongs to the
       Linux restart handshake.
 
+config BSP_USING_WDT_TEST
+    bool "Enable K3 watchdog self-test command (msh: k3_wdt)"
+    depends on BSP_USING_WDT && RT_USING_FINSH && RT_USING_MSH
+    default n
+    help
+      Build driver/watchdog/k3_wdt_test.c, which exports the `k3_wdt` msh
+      command (status / set / keepalive / left / start / stop / reset /
+      pretimeout).  `reset` and an un-fed `start` both reset the whole SoC.
+      Default off: it is a bring-up aid, not part of a product image.
+
 endmenu

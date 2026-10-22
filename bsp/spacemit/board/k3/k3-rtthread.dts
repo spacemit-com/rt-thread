@@ -47,6 +47,14 @@
 		pwm18 = &pwm18;
 		pwm19 = &pwm19;
 		serial0 = &r_uart0;   /* console: RUART0 (122/123) */
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c4 = &i2c4;
+		i2c5 = &i2c5;
+		i2c6 = &i2c6;
+		i2c8 = &i2c8;
 	};
 
 	chosen {
@@ -499,6 +507,126 @@
 			resets = <&proxy_apbc RESET_APBC_PWM19>;
 			#pwm-cells = <3>;
 			k3,pwm-disable-fd;
+			status = "disabled";
+		};
+
+		i2c0: i2c@d4010800 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4010800 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <36 4>;
+			clocks = <&proxy_apbc CLK_APBC_TWSI0>,
+				 <&proxy_apbc CLK_APBC_TWSI0_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI0>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@d4011000 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4011000 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <37 4>;
+			clocks = <&proxy_apbc CLK_APBC_TWSI1>,
+				 <&proxy_apbc CLK_APBC_TWSI1_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI1>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c2: i2c@d4012000 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4012000 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <38 4>;	/* IRQ_TYPE_LEVEL_HIGH */
+			clocks = <&proxy_apbc CLK_APBC_TWSI2>,
+				 <&proxy_apbc CLK_APBC_TWSI2_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI2>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c3: i2c@f0614000 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xf0614000 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <39 4>;
+			clocks = <&proxy_apbc2 CLK_APBC2_SEC_TWSI3>,
+				 <&proxy_apbc2 CLK_APBC2_SEC_TWSI3_BUS>;
+			clock-names = "func", "bus";
+			clock-frequency = <400000>;
+			resets = <&proxy_apbc2 RESET_APBC2_SEC_TWSI3>;
+			status = "disabled";
+		};
+
+		i2c4: i2c@d4012800 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4012800 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <40 4>;	/* IRQ_TYPE_LEVEL_HIGH */
+			clocks = <&proxy_apbc CLK_APBC_TWSI4>,
+				 <&proxy_apbc CLK_APBC_TWSI4_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI4>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c5: i2c@d4013800 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4013800 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <41 4>;
+			clocks = <&proxy_apbc CLK_APBC_TWSI5>,
+				 <&proxy_apbc CLK_APBC_TWSI5_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI5>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c6: i2c@d4018800 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd4018800 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <70 4>;
+			clocks = <&proxy_apbc CLK_APBC_TWSI6>,
+				 <&proxy_apbc CLK_APBC_TWSI6_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_TWSI6>;
+			clock-frequency = <400000>;
+			status = "disabled";
+		};
+
+		i2c8: i2c@d401d800 {
+			compatible = "spacemit,k3-i2c";
+			reg = <0x0 0xd401d800 0x0 0x38>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupt-parent = <&saplic>;
+			interrupts = <19 4>;
+			clocks = <&proxy_apbc CLK_APBC_TWSI8>,
+				 <&proxy_apbc CLK_APBC_TWSI8_BUS>;
+			clock-names = "func", "bus";
+			clock-frequency = <400000>;
+			resets = <&proxy_apbc RESET_APBC_TWSI8>;
 			status = "disabled";
 		};
 

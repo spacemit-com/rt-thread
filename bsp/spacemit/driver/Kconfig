@@ -158,4 +158,18 @@ config BSP_CAN_TEST
     help
       SpacemiT K3 FlexCAN controller (NXP FlexCAN IP) test driver, driver/can/cantest.c.
 
+config BSP_USING_TIMER
+    bool "Enable K3 APB timer (TIMERS2, 0xd4031800)"
+    depends on RT_USING_OFW && BSP_USING_SPACEMIT_CRU_PROXY
+    select RT_USING_CLOCK_TIME
+    default n
+    help
+      SpacemiT K3 APB timer block TIMERS2, driver/timer/k3_timer.c.
+      Three up-counters per block, each with its own APLIC interrupt line.
+      Every counter is registered as a clock-timer device.  The kernel tick
+      itself stays on rdtime + sbi_set_timer (SSTC) and is not affected.
+      TIMERS0 and TIMERS1 belong to Linux (watchdog and clocksource);
+      TIMERS2 and above are unused by Linux and safe to hand to the RTOS
+      domain.
+
 endmenu

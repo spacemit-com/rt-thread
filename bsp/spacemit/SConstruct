@@ -56,6 +56,7 @@ if GetDepend('RT_USING_OFW'):
         ret = subprocess.call([cpp, '-P', '-nostdinc', '-undef', '-D__DTS__',
                                '-x', 'assembler-with-cpp',
                                '-I', os.path.dirname(dts_path),
+                               '-I', os.path.join(RTT_ROOT, 'components', 'drivers', 'include'),
                                '-o', dts_pp_path, dts_path])
         if ret == 0:
             ret = subprocess.call(['dtc', '-I', 'dts', '-O', 'dtb',

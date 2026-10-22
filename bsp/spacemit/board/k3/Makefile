@@ -7,7 +7,8 @@ DTC_FLAGS := -I dts -O dtb -@ -q
 # cross-toolchain preprocessor so the generated DTB is independent of host
 # compiler headers and predefined macros.
 CPP := $(if $(RTT_CPP),$(RTT_CPP),$(if $(RTT_EXEC_PATH),$(RTT_EXEC_PATH)/riscv64-unknown-linux-musl-cpp,riscv64-unknown-linux-musl-cpp))
-CPP_FLAGS := -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I .
+DTS_INCLUDE := ../../../../components/drivers/include
+CPP_FLAGS := -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I . -I $(DTS_INCLUDE)
 
 # Source and target files
 DTS_SRC := k3-rtthread.dts
@@ -18,7 +19,7 @@ DTS_PP := $(DTS_SRC).tmp
 
 all: $(DTB_TARGET)
 
-$(DTB_TARGET): $(DTS_SRC) spacemit,k3-syscon.h
+$(DTB_TARGET): $(DTS_SRC) spacemit,k3-syscon.h $(DTS_INCLUDE)/dt-bindings/interrupt-controller/irq.h
 	@echo "Compiling Device Tree: $< -> $@"
 	@set -e; \
 	trap 'rm -f "$(DTS_PP)"' EXIT; \

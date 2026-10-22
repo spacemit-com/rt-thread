@@ -6,7 +6,7 @@
  * Contains only what RT-Thread OFW actually uses:
  *   - /cpus  (required by rt_fdt_unflatten)
  *   - /memory
- *   - UART0/2/3/4 (intel,xscale-uart compatible)
+ *   - UART0..10 and RUART0 console (spacemit,k3-uart compatible)
  *   - APLIC supervisor domain
  *   - IMSIC
  *
@@ -17,6 +17,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/interrupt-controller/irq.h>
 #include "spacemit,k3-syscon.h"
 
 / {
@@ -693,15 +694,225 @@
 			riscv,num-sources = <512>;
 		};
 
+		uart0: serial@d4017000 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017000 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART0>,
+				 <&proxy_apbc CLK_APBC_UART0_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART0>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <42 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		uart1: serial@f0612000 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xf0612000 0x0 0x100>;
+			clocks = <&proxy_apbc2 CLK_APBC2_SEC_UART1>,
+			         <&proxy_apbc2 CLK_APBC2_SEC_UART1_BUS>,
+			         <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+			         <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc2 RESET_APBC2_SEC_UART1>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <43 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart2: serial@d4017100 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017100 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART2>,
+				 <&proxy_apbc CLK_APBC_UART2_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART2>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <44 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart3: serial@d4017200 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017200 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART3>,
+				 <&proxy_apbc CLK_APBC_UART3_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART3>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <45 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart4: serial@d4017300 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017300 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART4>,
+				 <&proxy_apbc CLK_APBC_UART4_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART4>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <46 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart5: serial@d4017400 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017400 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART5>,
+			         <&proxy_apbc CLK_APBC_UART5_BUS>,
+			         <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+			         <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART5>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <47 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		uart6: serial@d4017500 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017500 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART6>,
+				 <&proxy_apbc CLK_APBC_UART6_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART6>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <48 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart7: serial@d4017600 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017600 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART7>,
+				 <&proxy_apbc CLK_APBC_UART7_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART7>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <49 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		uart8: serial@d4017700 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017700 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART8>,
+				 <&proxy_apbc CLK_APBC_UART8_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART8>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <50 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		uart9: serial@d4017800 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd4017800 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART9>,
+				 <&proxy_apbc CLK_APBC_UART9_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART9>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <51 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		uart10: serial@d401f000 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xd401f000 0x0 0x100>;
+			clocks = <&proxy_apbc CLK_APBC_UART10>,
+				 <&proxy_apbc CLK_APBC_UART10_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART2>;
+			clock-names = "core", "bus", "gate", "var";
+			resets = <&proxy_apbc RESET_APBC_UART10>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <281 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
 		r_uart0: serial@c0881000 {
-			compatible = "spacemit,k1-uart", "intel,xscale-uart";
+			compatible = "spacemit,k3-uart";
 			reg = <0x0 0xc0881000  0x0 0x100>;
 			reg-shift = <2>;
 			reg-io-width = <4>;
-			clock-frequency = <14745600>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART0>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART0_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&ruart0_3_cfg>;
 			interrupt-parent = <&saplic>;
-			interrupts = <251 4>;  /* 4 = IRQ_TYPE_LEVEL_HIGH */
-			spacemit,pinmux = <0x1e8 0xc444>, <0x1ec 0xc444>;
+			interrupts = <251 IRQ_TYPE_LEVEL_HIGH>;
 			status = "okay";
 		};
 
@@ -878,3 +1089,10 @@
 };
 
 #include "k3-pinctrl.dtsi"
+
+/* CoM260 RUART0 TX/RX pads 122/123 use the 3.3 V GPIO5 IO domain. */
+&ruart0_3_cfg {
+	ruart0-0-pins {
+		power-source = <3300>;
+	};
+};

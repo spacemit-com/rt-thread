@@ -66,6 +66,10 @@ _interrupt_exit:
     beqz    s2, _resume_execution
     sw      zero, 0(s0)
 #else
+    csrr    t0, sstatus
+    andi    t0, t0, ~SSTATUS_SPIE
+    csrw    sstatus, t0
+
     mv      a0, sp
     call    rt_scheduler_do_irq_switch
     // if failed, jump to __resume_execution

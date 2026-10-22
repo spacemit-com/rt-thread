@@ -52,6 +52,29 @@ config BSP_USING_GPIO
       128 lines (four banks of 32) exposed through the RT-Thread pin framework
       as lines 0..127, with the aggregation interrupt handled per line.
 
+config BSP_USING_I2C
+    bool "Enable K3 I2C controller"
+    depends on BSP_USING_SPACEMIT_CRU_PROXY
+    select RT_USING_I2C
+    default n
+    help
+      This option enables support for the I2C interface on the SpacemiT K3
+      platform. If you enable this configuration, the system will include
+      support for the I2C adapter specific to the SpacemiT K3 platform. This
+      driver can be used to manage I2C bus transactions, which are necessary
+      for interfacing with I2C peripherals such as sensors, EEPROMs, and
+      other devices.
+
+config BSP_I2C_TEST
+    bool "Enable I2C shell test commands"
+    depends on BSP_USING_I2C && RT_USING_FINSH
+    default n
+    help
+      Export the i2c_list / i2c_test / i2c_read / i2c_aging / i2c_dbg
+      MSH commands from driver/i2c/i2c-test.c.  The long-running test
+      commands run in their own kernel thread so they do not block the
+      MSH command line.
+
 config BSP_USING_HWSPINLOCK
     bool "Enable K3 hardware spinlock"
     depends on RT_USING_OFW

@@ -35,4 +35,9 @@ if GetDepend('BSP_USING_MAILBOX'):
 group = DefineGroup('Drivers', src, depend=[''], CPPPATH=CPPPATH)
 group += SConscript('cru_proxy/SConscript')
 
+# K3 I2C controller.  Kept after cru_proxy so the clock/reset proxy
+# providers are registered before the controller probes.
+if GetDepend('BSP_USING_I2C'):
+    group += SConscript('i2c/SConscript')
+
 Return('group')

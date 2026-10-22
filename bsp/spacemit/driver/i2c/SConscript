@@ -1,0 +1,12 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = ['i2c-k3.c']
+CPPPATH = [cwd]
+
+if GetDepend('BSP_I2C_TEST'):
+    src += ['i2c-test.c']
+
+group = DefineGroup('Drivers', src, depend = ['BSP_USING_I2C'], CPPPATH = CPPPATH)
+
+Return('group')

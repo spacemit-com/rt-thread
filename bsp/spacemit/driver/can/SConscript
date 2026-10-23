@@ -1,0 +1,12 @@
+from building import *
+
+cwd     = GetCurrentDir()
+src     = Glob('can-k3.c')
+CPPPATH = [cwd, cwd + '/../cru_proxy', cwd + '/../../include']
+
+if GetDepend('BSP_CAN_TEST'):
+    src += ['cantest.c']
+
+group = DefineGroup('CAN', src, depend=['BSP_USING_CAN'], CPPPATH=CPPPATH)
+
+Return('group')

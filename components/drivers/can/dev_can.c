@@ -393,7 +393,10 @@ static rt_ssize_t _can_nonblocking_tx(struct rt_can_device *can, const struct rt
 static rt_err_t rt_can_open(struct rt_device *dev, rt_uint16_t oflag)
 {
     struct rt_can_device *can;
-    char tmpname[16];
+    /* device name + "tl" + '\0'; with RT_NAME_MAX=24 this needs up to 27 bytes.
+     * The original 16-byte buffer overflows for longer device names and corrupts
+     * the adjacent stack variable (the tx_fifo pointer). */
+    char tmpname[RT_NAME_MAX + 4];
     RT_ASSERT(dev != RT_NULL);
     can = (struct rt_can_device *)dev;
 

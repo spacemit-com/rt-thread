@@ -143,4 +143,19 @@ config BSP_SPI_TEST
       20000-cycle stress tests. Write, erase, rw, sweep and stress
       operations destroy data in the selected flash range.
 
+config BSP_USING_CAN
+    bool "Enable FlexCAN (CAN-FD) drivers"
+    select RT_USING_CAN
+    default n
+    help
+      SpacemiT K3 FlexCAN controller (NXP FlexCAN IP), driver/can/can-k3.c.
+      Matches "spacemit,k3-flexcan" / "spacemit,k3-flexcan-can2.0" nodes.
+
+config BSP_CAN_TEST
+    bool "Enable FlexCAN (CAN-FD) drivers test"
+    depends on BSP_USING_CAN && RT_USING_FINSH && FINSH_USING_MSH
+    default n
+    help
+      SpacemiT K3 FlexCAN controller (NXP FlexCAN IP) test driver, driver/can/cantest.c.
+
 endmenu

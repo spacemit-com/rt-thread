@@ -25,6 +25,9 @@ if GetDepend('BSP_USING_HWSPINLOCK'):
 if GetDepend('BSP_USING_RTC'):
     src += SConscript('rtc/SConscript')
 
+if GetDepend('BSP_USING_CAN'):
+    src += SConscript('can/SConscript')
+
 if GetDepend('RT_USING_OFW') and GetDepend('DTB_BUILDIN_KERNEL'):
     src += ['dtb.S']
 

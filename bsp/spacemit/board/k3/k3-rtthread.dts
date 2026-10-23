@@ -1005,6 +1005,21 @@
 			status = "okay";
 		};
 
+		flexcan2: fdcan@d4034000 {
+			compatible = "spacemit,k3-flexcan";
+			reg = <0x0 0xd4034000 0x0 0x4000>;
+			interrupt-parent = <&saplic>;
+			interrupts = <165 4>;  /* 4 = IRQ_TYPE_LEVEL_HIGH */
+			clocks = <&proxy_apbc CLK_APBC_CAN2>,
+				 <&proxy_apbc CLK_APBC_CAN2_BUS>;
+			clock-names = "per", "ipg";
+			resets = <&proxy_apbc RESET_APBC_CAN2>;
+			clock-frequency = <80000000>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&can2_1_cfg>;
+			status = "disabled";
+		};
+
 		/* Mailbox for OpenAMP rpmsg with Linux (rtt_amp).
 		 *
 		 * Base 0xcac90000 = Linux mailbox0, which neither rcpu0
@@ -1183,5 +1198,13 @@
 &ruart0_3_cfg {
 	ruart0-0-pins {
 		power-source = <3300>;
+	};
+};
+
+&pinctrl {
+	can2-1-cfg {
+		can2-0-pins {
+			power-source = <3300>;
+		};
 	};
 };

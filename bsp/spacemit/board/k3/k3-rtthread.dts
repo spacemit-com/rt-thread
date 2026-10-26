@@ -248,6 +248,31 @@
 			reg = <0x0 0xd4015000 0x0 0x1000>;
 		};
 
+		/*
+		 * On-chip RTC (MMP compatible).
+		 *
+		 * RT-Thread owns this block on the AMP board: the Linux AMP
+		 * device tree disables the same node, so only this driver
+		 * reads or writes RCNR/RTAR/RTSR/RTTR.
+		 *
+		 * Clocks and reset are resolved through the CRU proxy, which
+		 * is served by Linux over rpmsg and may not be ready during
+		 * boot; driver/drv_rtc.c retries instead of touching the
+		 * register block before they are enabled.
+		 */
+		rtc: rtc@d4010000 {
+			compatible = "spacemit,k3";
+			reg = <0x0 0xd4010000 0x0 0x100>;
+			interrupt-parent = <&saplic>;
+			interrupts = <21 4>, <22 4>;	/* 4 = IRQ_TYPE_LEVEL_HIGH */
+			interrupt-names = "rtc 1Hz", "rtc alarm";
+			clocks = <&proxy_apbc CLK_APBC_RTC>,
+				 <&proxy_apbc CLK_APBC_RTC_BUS>;
+			clock-names = "func", "bus";
+			resets = <&proxy_apbc RESET_APBC_RTC>;
+			status = "disabled";
+		};
+
 		pinctrl: pinctrl@d401e000 {
 			compatible = "spacemit,k3-pinctrl";
 			reg = <0x0 0xd401e000 0x0 0x400>,

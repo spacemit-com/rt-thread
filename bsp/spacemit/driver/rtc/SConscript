@@ -1,0 +1,15 @@
+# for module compiling
+import os
+from building import *
+
+cwd     = GetCurrentDir()
+src     = Glob('*.c')
+CPPPATH = [cwd]
+
+# The test file is only compiled when BSP_RTC_TEST is enabled.
+if GetDepend('BSP_RTC_TEST') == False:
+    SrcRemove(src, ['rtc-test.c'])
+
+group = DefineGroup('drvrtc', src, depend=['BSP_USING_RTC'], CPPPATH=CPPPATH)
+
+Return('group')

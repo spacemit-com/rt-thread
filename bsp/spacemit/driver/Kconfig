@@ -85,6 +85,7 @@ config BSP_USING_HWSPINLOCK
       It matches the "spacemit,hwspinlock" node through the platform bus, and
       so requires the OFW device model.
 
+
 config BSP_USING_PWM
     bool "Enable K3 PWM controller"
     depends on RT_USING_OFW && BSP_USING_SPACEMIT_CRU_PROXY && BSP_USING_OPENAMP
@@ -94,5 +95,25 @@ config BSP_USING_PWM
     help
       Register one PWM device per enabled device-tree node. Each device
       exposes channel 1 and uses the clock/reset proxy and pinctrl providers.
+
+config BSP_USING_RTC
+    bool "Enable K3 on-chip RTC"
+    depends on RT_USING_RTC && RT_USING_OFW && BSP_USING_SPACEMIT_CRU_PROXY
+    default y
+    help
+      SpacemiT K3 on-chip real-time clock, driver/rtc/spacemit-rtc.c. It
+      matches the "spacemit,k3" node and exposes the seconds counter through
+      the RT-Thread RTC framework. On AMP boards the RTC is owned by
+      RT-Thread, so the Linux device tree must keep the same node disabled.
+
+config BSP_RTC_TEST
+    bool "Enable RTC test driver"
+    depends on BSP_USING_RTC && RT_USING_FINSH
+    default n
+    help
+      Adds driver/rtc/rtc-test.c with the rtc_test and rtc_info shell
+      commands. The rtc_alarm and rtc_alarm_aging commands are built in
+      addition when the RTC alarm framework is enabled, which is a separate
+      kernel option (Drivers -> RTC -> Using RTC alarm).
 
 endmenu

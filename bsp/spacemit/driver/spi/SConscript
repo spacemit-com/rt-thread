@@ -1,0 +1,11 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = ['spi-k1.c']
+if GetDepend('BSP_SPI_TEST'):
+    src += ['spi_test.c']
+
+group = DefineGroup('K3 SPI', src, depend=['BSP_USING_SPI'],
+                    CPPPATH=[cwd, cwd + '/../../include'])
+
+Return('group')

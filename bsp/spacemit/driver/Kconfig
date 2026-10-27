@@ -116,4 +116,31 @@ config BSP_RTC_TEST
       addition when the RTC alarm framework is enabled, which is a separate
       kernel option (Drivers -> RTC -> Using RTC alarm).
 
+config BSP_USING_SPI
+    bool "Enable K1/K3 SPI controller"
+    depends on RT_USING_OFW && RT_USING_DM && RT_USING_PIC
+    depends on BSP_USING_SPACEMIT_CRU_PROXY && BSP_USING_OPENAMP
+    select RT_USING_SPI
+    select RT_USING_DEVICE_IPC
+    select RT_USING_PIN
+    select BSP_USING_PINCTRL
+    default n
+    help
+      Port of the Linux SpacemiT K1/K3 SSP driver, retaining its master
+      PIO/DMA and slave PIO paths. Device-tree spi-slave selects slave
+      mode; dmas and dma-names "tx", "rx" select DMA channels when an
+      RT-Thread DMA provider is available, otherwise master uses PIO.
+      Transfers require thread context and Linux clock/reset services.
+      Enable the required SPI device-tree nodes and pin routes.
+
+config BSP_SPI_TEST
+    bool "Enable SPI NOR shell test command"
+    depends on BSP_USING_SPI && RT_USING_FINSH && FINSH_USING_MSH
+    default n
+    help
+      Export the spi_test MSH command from driver/spi/spi_test.c.
+      Supports JEDEC ID, read, write, erase, frequency sweep and
+      20000-cycle stress tests. Write, erase, rw, sweep and stress
+      operations destroy data in the selected flash range.
+
 endmenu

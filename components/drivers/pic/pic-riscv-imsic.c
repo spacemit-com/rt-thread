@@ -296,8 +296,10 @@ static rt_bool_t imsic_handle_irq(void *data)
         }
 #endif
         struct rt_pic_irq *pirq = imsic_id_to_pirq(cpu, imsic_id);
-        if (pirq)
+        if (pirq) {
             rt_pic_handle_isr(pirq);
+            rt_pic_irq_eoi(pirq->irq);
+        }
     }
     return handled;
 }

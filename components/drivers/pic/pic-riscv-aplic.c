@@ -52,6 +52,7 @@
 
 #define APLIC_SETIENUM              0x1edcu
 #define APLIC_CLRIENUM              0x1fdcu
+#define APLIC_SETIPNUM_LE           0x2000u
 
 /* S-mode MSI config address registers */
 #define APLIC_SMSICFGADDR           0x1bc8u
@@ -251,6 +252,21 @@ static void aplic_irq_unmask(struct rt_pic_irq *pirq)
     aplic_irq_enable(pirq);
 }
 
+static void aplic_irq_eoi(struct rt_pic_irq *pirq)
+{
+    rt_base_t level;
+
+    if (pirq->mode != RT_IRQ_MODE_LEVEL_HIGH &&
+        pirq->mode != RT_IRQ_MODE_LEVEL_LOW)
+        return;
+
+    level = rt_spin_lock_irqsave(&_aplic.lock);
+    /* AIA 4.9.2: re-pend only if the level source is still asserted. */
+    __asm__ volatile ("fence iorw, iorw" ::: "memory");
+    aplic_wr(APLIC_SETIPNUM_LE, (rt_uint32_t)pirq->hwirq);
+    rt_spin_unlock_irqrestore(&_aplic.lock, level);
+}
+
 static rt_err_t aplic_irq_set_triger_mode(struct rt_pic_irq *pirq,
                                             rt_uint32_t mode)
 {
@@ -338,6 +354,7 @@ static const struct rt_pic_ops aplic_ops =
     .irq_disable         = aplic_irq_disable,
     .irq_mask            = aplic_irq_mask,
     .irq_unmask          = aplic_irq_unmask,
+    .irq_eoi             = aplic_irq_eoi,
     .irq_set_triger_mode = aplic_irq_set_triger_mode,
     .irq_parse           = aplic_irq_parse,
     .irq_map             = aplic_irq_map,

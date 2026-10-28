@@ -49,40 +49,34 @@
  * We use .insn format to encode the instructions directly.
  *
  * CBO instruction encoding (from RISC-V ISA spec):
- *   cbo.clean rs1  -> .insn i SYSTEM, 0, x0, rs1, 0x001
- *   cbo.flush rs1  -> .insn i SYSTEM, 0, x0, rs1, 0x002
- *   cbo.inval rs1  -> .insn i SYSTEM, 0, x0, rs1, 0x000
- *   cbo.zero rs1   -> .insn i SYSTEM, 0, x0, rs1, 0x004
+ *   cbo.inval rs1  -> .insn i 0x0F, 0x2, x0, rs1, 0x000
+ *   cbo.clean rs1  -> .insn i 0x0F, 0x2, x0, rs1, 0x001
+ *   cbo.flush rs1  -> .insn i 0x0F, 0x2, x0, rs1, 0x002
  *
- * SYSTEM opcode = 0x0F (0b0001111)
+ * opcode = 0x0F (MISC-MEM), funct3 = 0x2 selects the CBO group.
+ * With funct3 = 0 the same encoding decodes as FENCE, and with a
+ * non-zero rs1 that is a reserved encoding that performs no cache
+ * maintenance at all.
  */
 
 static inline void cbo_clean(unsigned long addr)
 {
     __asm__ volatile(
-        ".insn i 0x0F, 0, x0, %0, 0x001\n"
+        ".insn i 0x0F, 0x2, x0, %0, 0x001\n"
         : : "r"(addr) : "memory");
 }
 
 static inline void cbo_flush(unsigned long addr)
 {
     __asm__ volatile(
-        ".insn i 0x0F, 0, x0, %0, 0x002\n"
+        ".insn i 0x0F, 0x2, x0, %0, 0x002\n"
         : : "r"(addr) : "memory");
 }
 
 static inline void cbo_inval(unsigned long addr)
 {
     __asm__ volatile(
-        ".insn i 0x0F, 0, x0, %0, 0x000\n"
-        : : "r"(addr) : "memory");
-}
-
-static inline void cbo_zero(unsigned long addr)
-{
-    /* cbo.zero is part of Zicboz extension, may not be available */
-    __asm__ volatile(
-        ".insn i 0x0F, 0, x0, %0, 0x004\n"
+        ".insn i 0x0F, 0x2, x0, %0, 0x000\n"
         : : "r"(addr) : "memory");
 }
 
@@ -174,45 +168,42 @@ void rt_hw_cpu_dcache_clean_local(void *addr, int size)
  *
  * Use after DMA RX: ensures CPU reads fresh data from memory
  *
- * IMPORTANT: The range must be aligned to cache line boundaries,
- * or there's a risk of data loss if dirty lines are invalidated.
- * Linux handles this by:
- * 1. Cleaning partial lines at start/end
- * 2. Invalidating fully-covered lines in the middle
+ * cbo.inval discards the whole cache block, so it is only safe on
+ * blocks that are fully covered by the range. A block that holds
+ * bytes outside [start, end) may have dirty data belonging to its
+ * neighbours, so it is flushed (clean + invalidate) instead of
+ * invalidated. Linux uses the same rule in arch/riscv/mm/cacheflush.c.
  */
 void rt_hw_cpu_dcache_invalidate_local(void *addr, int size)
 {
     unsigned long start = (unsigned long)addr;
-    unsigned long end = start + size;
-    unsigned long line_size = get_cache_line_size();
+    unsigned long end;
+    unsigned long line_size;
     unsigned long aligned_start, aligned_end;
 
     if (size <= 0)
         return;
 
-    /*
-     * Linux-style safe invalidation:
-     * If range is not cache-line-aligned, clean the partial blocks
-     * at both ends to avoid losing dirty data, then invalidate the
-     * fully-covered blocks in the middle.
-     */
-    aligned_start = (start + line_size - 1) & get_cache_block_mask();
+    end = start + size;
+    line_size = get_cache_line_size();
+
+    /* Block containing start, and block containing end */
+    aligned_start = start & get_cache_block_mask();
     aligned_end = end & get_cache_block_mask();
 
-    /* Clean partial block at start */
-    if (start < aligned_start) {
-        cbo_flush(start);
+    /* Partial block at the start: flush it, then skip past it */
+    if (start != aligned_start)
+    {
+        cbo_flush(aligned_start);
+        aligned_start += line_size;
     }
 
-    /* Clean partial block at end */
-    if (end > aligned_end && aligned_end > aligned_start) {
+    /* Partial block at the end: flush it */
+    if (end != aligned_end && aligned_end >= aligned_start)
         cbo_flush(aligned_end);
-    }
 
-    /* Invalidate fully-covered blocks */
-    if (aligned_start < aligned_end) {
-        __cache_op_range(aligned_start, aligned_end, cbo_inval);
-    }
+    /* Fully covered blocks in the middle: safe to invalidate */
+    __cache_op_range(aligned_start, aligned_end, cbo_inval);
 
     __asm__ volatile("fence rw, rw" : : : "memory");
 }
@@ -241,8 +232,8 @@ void rt_hw_cpu_dcache_clean_and_invalidate_local(void *addr, int size)
 void rt_hw_cpu_dcache_clean_all_local(void)
 {
     /*
-     * Linux doesn't provide a "clean all" operation via CBO.
-     * Just use a fence to ensure ordering.
+     * RISC-V CBO has no whole-cache operation, so this cannot actually
+     * write back the cache. It is a no-op beyond the ordering fence.
      */
     __asm__ volatile("fence rw, rw" : : : "memory");
 }
@@ -250,14 +241,16 @@ void rt_hw_cpu_dcache_clean_all_local(void)
 void rt_hw_cpu_dcache_invalidate_all_local(void)
 {
     /*
-     * Cannot safely invalidate all without risking data loss.
-     * Just use a fence.
+     * Invalidate-all is not representable with CBO, and invalidating
+     * blindly would discard dirty data. This is a no-op beyond the
+     * ordering fence.
      */
     __asm__ volatile("fence rw, rw" : : : "memory");
 }
 
 void rt_hw_cpu_dcache_clean_and_invalidate_all_local(void)
 {
+    /* No whole-cache CBO exists; see the two functions above. */
     __asm__ volatile("fence rw, rw" : : : "memory");
 }
 
@@ -336,7 +329,12 @@ void rt_hw_cpu_dcache_ops(int ops, void *addr, int size)
     switch (ops)
     {
     case RT_HW_CACHE_FLUSH:
-        rt_hw_cpu_dcache_clean(addr, size);
+        /*
+         * RT-Thread's FLUSH means "clean and invalidate" on other ports
+         * (aarch64 uses dc civac), so map it to cbo.flush rather than
+         * to a plain clean.
+         */
+        rt_hw_cpu_dcache_clean_and_invalidate(addr, size);
         break;
     case RT_HW_CACHE_INVALIDATE:
         rt_hw_cpu_dcache_invalidate(addr, size);

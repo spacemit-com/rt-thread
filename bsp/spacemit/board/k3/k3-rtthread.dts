@@ -1109,7 +1109,7 @@
 			interrupt-parent = <&saplic>;
 			/* counter0/1/2  ->  171 / 172 / 173, level high */
 			interrupts = <171 4>, <172 4>, <173 4>;
-			status = "disabled";
+			status = "okay";
 		};
 
 		/* Watchdog inside TIMERS2, driven by the K3 RT-Thread driver. */

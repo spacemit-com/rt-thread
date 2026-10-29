@@ -172,6 +172,31 @@ config BSP_USING_TIMER
       TIMERS2 and above are unused by Linux and safe to hand to the RTOS
       domain.
 
+config BSP_TIMER_CLOCK_EVENT
+    bool "Use K3 APB timer as hrtimer event device"
+    depends on BSP_USING_TIMER
+    default n
+    help
+      Give TIMERS2 counter0 a start op so that rt_clock_timer_register()
+      promotes it to the clock_time event device.  rt_clock_hrtimer_* then
+      drive sub-tick wakeups through the K3 APB timer instead of falling
+      back to the OS tick.  counters 1 and 2 stay plain timers.
+      The clk/reset bring-up runs synchronously in probe: the CRU proxy
+      endpoints are guaranteed connected by then (init level 2.1 blocks on
+      them before any level 3 driver probes).
+
+config BSP_TIMER_CLOCK_SOURCE
+    bool "Use K3 APB timer as clock_time source device"
+    depends on BSP_USING_TIMER
+    default n
+    help
+      Register TIMERS2 counter0 as the clock_time source device, replacing
+      rdtime.  The driver extends the 32-bit hardware counter to 64 bits
+      through software overflow tracking.  At 1 MHz the counter wraps every
+      71.6 minutes; the extension is safe as long as get_counter() is called
+      at least once per wrap period (guaranteed by hrtimer, boottime, and
+      tick operations).
+
 config BSP_USING_TIMER_TEST
     bool "Enable K3 timer self-test command (msh: k3_timer)"
     depends on BSP_USING_TIMER && RT_USING_FINSH && RT_USING_MSH

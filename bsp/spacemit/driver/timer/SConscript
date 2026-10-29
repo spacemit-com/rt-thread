@@ -8,6 +8,8 @@ src     = Glob('*.c')
 # The self-test command is a bring-up aid, not part of a product image.
 if not GetDepend('BSP_USING_TIMER_TEST'):
     src = [f for f in src if not str(f).endswith('k3_timer_test.c')]
+if not GetDepend('BSP_TIMER_CLOCK_SOURCE'):
+    src = [f for f in src if not str(f).endswith('k3_timer_source.c')]
 
 CPPPATH = [cwd, os.path.join(RTT_ROOT, 'components/drivers/pic')]
 

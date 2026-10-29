@@ -41,6 +41,13 @@
 /* below exist only here: nothing in the driver calls them.            */
 /* ------------------------------------------------------------------ */
 
+rt_inline rt_uint64_t read_rdtime(void)
+{
+    rt_uint64_t time;
+    __asm__ volatile ("rdtime %0" : "=r"(time));
+    return time;
+}
+
 static rt_bool_t k3_timer_is_ready(rt_uint32_t id)
 {
     if (id >= K3_TMR_MAX_BLOCKS || !k3_tmrs[id])
@@ -1026,6 +1033,102 @@ static int cmd_timer_api(void)
     return 0;
 }
 
+#ifdef BSP_TIMER_CLOCK_SOURCE
+static int cmd_timer_hrtimer(void)
+{
+    struct rt_clock_hrtimer timer;
+    rt_uint64_t freq, start_cnt, end_cnt, target_cycles;
+    rt_uint64_t rdtime_start, rdtime_end, rdtime_freq;
+    rt_uint64_t elapsed_cycles, elapsed_us;
+    rt_uint64_t rdtime_elapsed, rdtime_us;
+    rt_int64_t deviation;
+    unsigned long i;
+
+    freq = rt_clock_time_get_freq();
+    if (freq == 0) {
+        LOG_E("Clock source frequency is 0");
+        return -1;
+    }
+
+    /* RISC-V rdtime typically runs at a fixed frequency (e.g., 24 MHz on K3) */
+    rdtime_freq = 24000000ULL;
+
+    LOG_I("K3 clock source frequency: %llu Hz", freq);
+    LOG_I("rdtime reference frequency: %llu Hz", rdtime_freq);
+
+    /* Calculate cycles for 500us: (freq * 500) / 1000000 */
+    target_cycles = (freq * 500) / 1000000;
+    LOG_I("Target cycles for 500us: %llu", target_cycles);
+
+    rt_clock_hrtimer_delay_init(&timer);
+
+    for (i = 0; i < 5; i++) {
+        LOG_I("=== Test round %lu ===", i + 1);
+
+        /* Get start counter values from both sources */
+        start_cnt = rt_clock_time_get_counter();
+        rdtime_start = read_rdtime();
+
+        /* Sleep for target_cycles using rt_clock_hrtimer_sleep */
+        rt_clock_hrtimer_sleep(&timer, target_cycles);
+
+        /* Get end counter values from both sources */
+        end_cnt = rt_clock_time_get_counter();
+        rdtime_end = read_rdtime();
+
+        /* Calculate elapsed time from K3 clock source */
+        elapsed_cycles = end_cnt - start_cnt;
+        elapsed_us = (elapsed_cycles * 1000000ULL) / freq;
+
+        /* Calculate elapsed time from rdtime */
+        rdtime_elapsed = rdtime_end - rdtime_start;
+        rdtime_us = (rdtime_elapsed * 1000000ULL) / rdtime_freq;
+
+        LOG_I("K3 source: %llu cycles -> %llu us (target: 500 us)",
+              elapsed_cycles, elapsed_us);
+        LOG_I("rdtime ref: %llu cycles -> %llu us",
+              rdtime_elapsed, rdtime_us);
+
+        /* Check if elapsed time is within acceptable range (500us ± 20us) */
+        if (elapsed_us < 480 || elapsed_us > 520) {
+            LOG_E("Test FAILED: K3 source elapsed time %llu us out of range (expected 500 +/- 20 us)",
+                  elapsed_us);
+            LOG_E("Deviation: %lld us (max allowed: +/-20 us)",
+                  (rt_int64_t)elapsed_us - 500);
+            rt_clock_hrtimer_detach(&timer);
+            return -1;
+        }
+
+        /* Compare K3 source against rdtime reference */
+        deviation = (rt_int64_t)elapsed_us - (rt_int64_t)rdtime_us;
+        LOG_I("K3 vs rdtime deviation: %lld us", deviation);
+
+        /* Check if K3 source matches rdtime within ±20 us */
+        if (deviation < -20 || deviation > 20) {
+            LOG_E("Test FAILED: K3 source drift from rdtime: %lld us (max allowed: +/-20 us)",
+                  deviation);
+            rt_clock_hrtimer_detach(&timer);
+            return -1;
+        }
+
+        LOG_I("Test passed: within +/-20 us tolerance");
+
+        rt_thread_mdelay(100);
+    }
+
+    rt_clock_hrtimer_detach(&timer);
+
+    LOG_I("K3 hrtimer test completed successfully");
+    return 0;
+}
+#else
+static int cmd_timer_hrtimer(void)
+{
+    rt_kprintf("BSP_TIMER_CLOCK_SOURCE not enabled\n");
+    return -1;
+}
+#endif /* BSP_TIMER_CLOCK_SOURCE */
+
 static void k3_timer_usage(void)
 {
     rt_kprintf("usage:\n");
@@ -1035,6 +1138,7 @@ static void k3_timer_usage(void)
     rt_kprintf("  k3_timer period <us> [count]\n");
     rt_kprintf("  k3_timer api\n");
     rt_kprintf("  k3_timer irqscan [lo] [hi]  probe APLIC sources (default 171..179)\n");
+    rt_kprintf("  k3_timer hrtimer                 hrtimer 500us sleep test with rdtime comparison\n");
 }
 
 static int cmd_k3_timer(int argc, char **argv)
@@ -1069,6 +1173,10 @@ static int cmd_k3_timer(int argc, char **argv)
     if (!rt_strcmp(argv[1], "irqscan"))
     {
         return cmd_timer_irqscan(argc, argv);
+    }
+    if (!rt_strcmp(argv[1], "hrtimer"))
+    {
+        return cmd_timer_hrtimer();
     }
 
     k3_timer_usage();

@@ -452,6 +452,7 @@ static rt_err_t k3_timer_probe(struct rt_platform_device *pdev)
 
     for (i = 0; i < tm->nr_counters; i++) {
         struct k3_timer_counter *c = &tm->counters[i];
+        rt_bool_t as_event;
 
         c->tm = tm;
         c->cid = i;
@@ -462,8 +463,17 @@ static rt_err_t k3_timer_probe(struct rt_platform_device *pdev)
         c->info.maxcnt = K3_TMR_MAX_DELTA;
         c->info.cntmode = CLOCK_TIMER_CNTMODE_UP;
 
-        c->parent.ops = tm->as_event ? &k3_timer_event_ops
-                                     : &k3_timer_plain_ops;
+        /*
+         * Only counter0 backs the clock_time event device.  Handing the event
+         * ops to all three counters would let rt_clock_timer_register() pick
+         * whichever one probed first as the clock_time owner; keeping it to
+         * counter0 makes that deterministic and leaves c1/c2 as plain timers
+         * that can be used independently.
+         */
+        as_event = tm->as_event && i == 0;
+
+        c->parent.ops = as_event ? &k3_timer_event_ops
+                                 : &k3_timer_plain_ops;
         c->parent.info = &c->info;
 
         /*
@@ -509,6 +519,36 @@ static rt_err_t k3_timer_probe(struct rt_platform_device *pdev)
 
     LOG_I("timer%u probed (%u counters, clock_time event %s)",
           tm->id, tm->nr_counters, tm->as_event ? "on" : "off");
+
+    /*
+     * Safe here: spacemit_proxy_ready_init() blocks at init level 2.1 until
+     * the CRU clk/reset endpoints are connected, and this runs at level 3.
+     * A failure leaves the counters registered but unprogrammable.
+     */
+    if (k3_timer_hw_setup(tm) != RT_EOK) {
+        LOG_W("timer%u: hardware bring-up failed, counters stay idle",
+              tm->id);
+        return RT_EOK;
+    }
+
+#ifdef BSP_TIMER_CLOCK_SOURCE
+    if (tm->id == 2) {
+        /*
+         * counter0 must run in free-run mode for clock_source: the 32-bit
+         * hardware counter wraps every 71.6 minutes at 1 MHz, and the
+         * extension logic in k3_timer_source.c tracks overflows by reading
+         * it on each get_counter() call. Disabling counter0 or letting the
+         * event device stop it would break the extension.
+         */
+        k3_tmr_wr_check(tm, K3_TMR_CMR,
+                        k3_tmr_rd(tm, K3_TMR_CMR) | (1U << 0),
+                        1U << 0);
+        k3_tmr_counter_enable(tm, 0);
+
+        if (k3_timer_register_as_source(tm) != RT_EOK)
+            LOG_W("timer%u: failed to register as clock_source", tm->id);
+    }
+#endif
 
     return RT_EOK;
 

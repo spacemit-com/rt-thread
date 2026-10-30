@@ -7,6 +7,7 @@
  * - semaphore/mutex/mailbox/message queue wakeup latency
  * - interrupt-to-thread wakeup latency approximation by hard timer callback
  * - RT-Thread timer accuracy
+ * - hrtimer expiry to callback execution latency
  */
 
 #include <rtthread.h>
@@ -130,6 +131,23 @@ static struct rtlat_stat rtlat_ipc_stats[4] = {
 #endif
 };
 static struct rtlat_stat rtlat_irq_stat = { .records = rtlat_irq_records, .max_records = RTLAT_SAMPLE_COUNT };
+
+/*
+ * hrtimer expiry to callback latency.
+ * deadline is taken before arming, the callback timestamps on entry.
+ * Both use rdtime, the clock_time source, so the delay is in rdtime counts.
+ * The event device arming the hardware is a separate 1 MHz APB counter.
+ */
+struct rtlat_hrtimer_ctx
+{
+    rt_uint64_t deadline_rd;
+    struct rt_completion completion;
+    struct rtlat_stat stat;
+};
+
+static struct rt_clock_hrtimer rtlat_hrtimer;
+static struct rtlat_hrtimer_ctx rtlat_hrtimer_ctx;
+static rt_uint64_t rtlat_hrtimer_records[RTLAT_SAMPLE_COUNT];
 
 static rt_uint64_t rtlat_now_ticks(void)
 {
@@ -329,6 +347,15 @@ static void rtlat_accuracy_timer_cb(void *parameter)
     }
     *last_ticks = now;
     rtlat_timer_count++;
+}
+
+static void rtlat_hrtimer_cb(void *parameter)
+{
+    struct rtlat_hrtimer_ctx *ctx = (struct rtlat_hrtimer_ctx *)parameter;
+    rt_uint64_t now = rtlat_now_ticks();
+
+    rtlat_stat_add(&ctx->stat, now - ctx->deadline_rd);
+    rt_completion_done(&ctx->completion);
 }
 
 static void rtlat_wakeup_sleep(struct rtlat_wakeup_ctx *ctx, struct rt_clock_hrtimer *timer,
@@ -742,6 +769,54 @@ static void rtlat_test_timer_accuracy(void)
     rt_timer_detach(&rtlat_timer);
 }
 
+static void rtlat_test_hrtimer_latency(void)
+{
+    struct rtlat_hrtimer_ctx *ctx = &rtlat_hrtimer_ctx;
+    rt_uint64_t ev_freq;
+    rt_uint64_t period_rd;
+    unsigned long delay_cnt;
+    rt_uint32_t i;
+
+    ev_freq = rt_clock_time_get_event_freq();
+    if (ev_freq == 0ULL) {
+        rt_kprintf("[RTLAT] hrtimer latency skipped: event freq is 0\n");
+        return;
+    }
+
+    period_rd = (rt_uint64_t)SOC_TIMER_FREQ * RTLAT_WAKEUP_PERIOD_US / 1000000ULL;
+    /* The delay is in source counter units, as in rt_clock_hrtimer_ndelay().
+     * The event device decides when the timer fires, not the delay unit. */
+    delay_cnt = (unsigned long)(rt_clock_time_get_freq() * RTLAT_WAKEUP_PERIOD_US / 1000000ULL);
+
+    ctx->stat.records = rtlat_hrtimer_records;
+    ctx->stat.max_records = RTLAT_SAMPLE_COUNT;
+    rtlat_stat_reset(&ctx->stat);
+    rt_completion_init(&ctx->completion);
+
+    rt_clock_hrtimer_init(&rtlat_hrtimer, "rtlhr",
+                          RT_TIMER_FLAG_ONE_SHOT | RT_TIMER_FLAG_HARD_TIMER,
+                          rtlat_hrtimer_cb, ctx);
+
+    for (i = 0; i < RTLAT_SAMPLE_COUNT; i++) {
+        rt_err_t err;
+
+        ctx->deadline_rd = rtlat_now_ticks() + period_rd;
+        err = rt_clock_hrtimer_start(&rtlat_hrtimer, delay_cnt);
+        if (err != RT_EOK) {
+            rt_kprintf("[RTLAT] hrtimer start failed at %u: %d\n", i, err);
+            break;
+        }
+        err = rt_completion_wait(&ctx->completion, rt_tick_from_millisecond(100));
+        if (err != RT_EOK) {
+            rt_kprintf("[RTLAT] hrtimer wait timeout at %u: %d\n", i, err);
+            rt_clock_hrtimer_stop(&rtlat_hrtimer);
+            break;
+        }
+    }
+
+    rt_clock_hrtimer_detach(&rtlat_hrtimer);
+}
+
 static void rtlat_print_all_results(void)
 {
     rt_kprintf("\n[RTLAT] RT latency performance test results\n");
@@ -756,6 +831,7 @@ static void rtlat_print_all_results(void)
 #endif
     rtlat_print_result("irq wakeup", &rtlat_irq_stat);
     rtlat_print_result("timer accuracy", &rtlat_timer_stat);
+    rtlat_print_result("hrtimer latency", &rtlat_hrtimer_ctx.stat);
 }
 
 static void rtlat_thread_entry(void *parameter)
@@ -769,6 +845,7 @@ static void rtlat_thread_entry(void *parameter)
     rtlat_test_ipc();
     rtlat_test_irq_wakeup();
     rtlat_test_timer_accuracy();
+    rtlat_test_hrtimer_latency();
     rtlat_print_all_results();
 
     rt_kprintf("\n[RTLAT] RT latency performance test finished\n");

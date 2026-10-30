@@ -107,7 +107,4 @@ rt_err_t k3_timer_program(struct k3_timer_counter *c, rt_uint32_t cnt,
                           rt_bool_t periodic);
 void k3_timer_halt(struct k3_timer_counter *c);
 
-/* Register the K3 timer as clock_time source device (32-bit extension). */
-rt_err_t k3_timer_register_as_source(struct k3_timer *tm);
-
 #endif /* __K3_TIMER_H__ */

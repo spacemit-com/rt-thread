@@ -503,16 +503,26 @@ rt_err_t rt_clock_timer_register(rt_clock_timer_t *timer, const char *name, void
     if (caps && _clock_timer_owner == RT_NULL)
     {
         char ct_name[RT_NAME_MAX];
+        rt_bool_t default_event;
 
         _clock_timer_owner = timer;
         _clock_timer_clock_dev.ops = &_clock_timer_clock_ops;
         _clock_timer_clock_dev.res_scale = RT_CLOCK_TIME_RESMUL;
         _clock_timer_clock_dev.caps = caps;
 
+        /*
+         * Decide before registering: rt_clock_time_device_register() claims
+         * the default event itself when none is set yet, so testing for NULL
+         * afterwards never sees an unclaimed slot and the device stays
+         * uninitialised with freq 0.
+         */
+        default_event = (caps & RT_CLOCK_TIME_CAP_EVENT) &&
+                        rt_clock_time_get_default_event() == RT_NULL;
+
         rt_snprintf(ct_name, sizeof(ct_name), "clock_time_%s", name);
         rt_clock_time_device_register(&_clock_timer_clock_dev, ct_name, caps);
 
-        if ((caps & RT_CLOCK_TIME_CAP_EVENT) && rt_clock_time_get_default_event() == RT_NULL)
+        if (default_event)
         {
             rt_clock_time_set_default_event(&_clock_timer_clock_dev);
             if (!(device->flag & RT_DEVICE_FLAG_ACTIVATED))

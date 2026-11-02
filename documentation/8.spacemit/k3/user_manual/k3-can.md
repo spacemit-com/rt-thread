@@ -10,18 +10,18 @@ K3 SoC 集成 NXP/Freescale FlexCAN IP（CAN 2.0 + CAN-FD）。本目录提供 R
 
 ## 一、启用驱动（要做的几件事）
 
-CAN 驱动和测试命令默认都是**关闭**的，接手后按顺序做三件事：开配置 → 改 DTS → 编译。
+CAN 驱动（`BSP_USING_CAN`）已在 defconfig 默认开启；只有**测试命令 `BSP_CAN_TEST` 默认关闭**。要跑测试，按顺序做两件事：开测试命令开关 → 改 DTS。
 
-### 1. 打开配置开关
+### 1. 打开测试命令开关（如需 `cantest`）
 
-需要打开两个配置项（都在 `SpacemiT K3 BSP drivers` 菜单下）：
+只开一个配置项（`SpacemiT K3 BSP drivers` 菜单下）：
 
-| 配置项 | 作用 | 依赖 |
+| 配置项 | 作用 | 默认 |
 |--------|------|------|
-| `BSP_USING_CAN` | 编译 CAN 驱动（自动 select `RT_USING_CAN`） | — |
-| `BSP_CAN_TEST` | 编译 `cantest` 测试命令 | `BSP_USING_CAN` + `RT_USING_FINSH` + `FINSH_USING_MSH` |
+| `BSP_USING_CAN` | 编译 CAN 驱动（自动 select `RT_USING_CAN`） | 已开 |
+| `BSP_CAN_TEST` | 编译 `cantest` 测试命令 | 关，需手动开 |
 
-`RT_USING_CAN` / `RT_CAN_USING_CANFD` 在 `k3_defconfig` 里已默认打开，无需再动。
+`RT_USING_CAN` / `RT_CAN_USING_CANFD` 也已默认打开，无需再动。
 
 **方式一：menuconfig（推荐）**
 
@@ -32,7 +32,6 @@ cd ~/WorkSpace/amp/k3-amp/rt-thread
 
 进入 `SpacemiT K3 BSP drivers`，勾选：
 
-- `Enable FlexCAN (CAN-FD) drivers`（即 `BSP_USING_CAN`）
 - `Enable FlexCAN (CAN-FD) drivers test`（即 `BSP_CAN_TEST`）
 
 保存退出。
@@ -42,7 +41,6 @@ cd ~/WorkSpace/amp/k3-amp/rt-thread
 在 `bsp/spacemit/board/k3/k3_defconfig` 末尾追加：
 
 ```
-CONFIG_BSP_USING_CAN=y
 CONFIG_BSP_CAN_TEST=y
 ```
 
@@ -195,7 +193,7 @@ msh />cantest status
 |--------|------|------|
 | `RT_USING_CAN` | defconfig 默认 y | CAN 设备框架 |
 | `RT_CAN_USING_CANFD` | defconfig 默认 y | CAN-FD 支持 |
-| `BSP_USING_CAN` | 需手动开 | K3 FlexCAN 驱动 |
+| `BSP_USING_CAN` | defconfig 默认 y | K3 FlexCAN 驱动 |
 | `BSP_CAN_TEST` | 需手动开 | `cantest` 测试命令 |
 
 ## 附录 B：文件清单

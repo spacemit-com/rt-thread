@@ -1005,6 +1005,92 @@
 			status = "okay";
 		};
 
+		r_uart1: serial@c0881100 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xc0881100 0x0 0x100>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART1>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART1_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART1>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <252 IRQ_TYPE_LEVEL_HIGH>;
+			auto-flow-control;
+			status = "disabled";
+		};
+
+		r_uart2: serial@c0881200 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xc0881200 0x0 0x100>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART2>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART2_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART2>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <253 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		r_uart3: serial@c0881300 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xc0881300 0x0 0x100>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART3>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART3_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART3>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <254 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		r_uart4: serial@c0881400 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xc0881400 0x0 0x100>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART4>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART4_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART4>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <255 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
+		r_uart5: serial@c0881500 {
+			compatible = "spacemit,k3-uart";
+			reg = <0x0 0xc0881500 0x0 0x100>;
+			clocks = <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART5>,
+				 <&proxy_rcpu_uartctrl CLK_RCPU_UARTCTRL_RUART5_BUS>,
+				 <&proxy_mpmu CLK_MPMU_SLOW_UART>;
+			clock-names = "core", "bus", "gate";
+			resets = <&proxy_rcpu_uartctrl RESET_RCPU_UARTCTRL_RUART5>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			fifo-size = <256>;
+			tx-threshold = <32>;
+			interrupt-parent = <&saplic>;
+			interrupts = <256 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
 		flexcan2: fdcan@d4034000 {
 			compatible = "spacemit,k3-flexcan";
 			reg = <0x0 0xd4034000 0x0 0x4000>;

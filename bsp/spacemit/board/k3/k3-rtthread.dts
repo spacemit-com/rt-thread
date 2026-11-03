@@ -1106,6 +1106,45 @@
 			status = "disabled";
 		};
 
+		eth1: ethernet@cac82000 {
+			compatible = "spacemit,k3-gmac";
+			reg = <0x0 0xcac82000 0x0 0x2000>;
+
+			clocks = <&proxy_apmu CLK_APMU_EMAC1_BUS>;
+			clock-names = "master_bus_clk";
+			resets = <&proxy_apmu RESET_APMU_EMAC1>;
+			reset-names = "mac_reset";
+
+			pinctrl-names = "default";
+			pinctrl-0 = <&gmac1_cfg>;
+
+			local-mac-address = [00 00 00 00 00 00];
+
+			phy-mode = "rgmii";
+			max-speed = <1000>;
+			phy-reset-pin = <37>;
+			spacemit,phy-reset-delays-ms = <0 20 100>;
+			phy-handle = <&gmac1_phy>;
+
+			ctrl-reg = <0xd4282bec>;
+			dline-reg = <0xd4282bf0>;
+			clk-tuning-enable;
+			clk-tuning-by-delayline;
+			tx-phase = <47>;
+			rx-phase = <53>;
+
+			status = "disabled";
+
+			mdio {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				gmac1_phy: phy@1 {
+					reg = <1>;
+				};
+			};
+		};
+
 		/* Mailbox for OpenAMP rpmsg with Linux (rtt_amp).
 		 *
 		 * Base 0xcac90000 = Linux mailbox0, which neither rcpu0
@@ -1353,6 +1392,27 @@
 	can2-1-cfg {
 		can2-0-pins {
 			power-source = <3300>;
+		};
+	};
+
+	gmac1-cfg {
+		/delete-node/ gmac1-2-pins;
+		/delete-node/ gmac1-3-pins;
+		/delete-node/ gmac1-4-pins;
+		/delete-node/ gmac1-5-pins;
+
+		gmac1-0-pins {
+			power-source = <1800>;
+		};
+
+		gmac1-1-pins {
+			power-source = <1800>;
+		};
+
+		gmac1-phy-reset-pins {
+			pinmux = <K3_PADCONF(37, 0)>;
+			bias-disable;
+			drive-strength = <25>;
 		};
 	};
 };

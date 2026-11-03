@@ -1,3 +1,4 @@
+
 menu "SpacemiT K3 BSP drivers"
 
 config BSP_USING_UART
@@ -245,5 +246,32 @@ config BSP_USING_WDT_TEST
       command (status / set / keepalive / left / start / stop / reset /
       pretimeout).  `reset` and an un-fed `start` both reset the whole SoC.
       Default off: it is a bring-up aid, not part of a product image.
+
+config BSP_USING_GMAC
+    bool "Enable SpacemiT K3 DWC EQoS GMAC"
+    depends on RT_USING_OFW
+    select RT_USING_CLK
+    select RT_USING_RESET
+    select BSP_USING_SPACEMIT_CRU_PROXY
+    select BSP_USING_PINCTRL
+    select BSP_USING_GPIO
+    default y if RT_USING_SOEM || RT_USING_IGH_ECAT
+    help
+      Enable the SpacemiT K3 DesignWare Ethernet QoS MAC driver.
+      The SOEM path uses the raw L2 interface and bypasses lwIP.
+
+if BSP_USING_GMAC
+
+config BSP_USING_MACCTL_TOOL
+    bool "Enable GMAC debug and test tool"
+    depends on RT_USING_FINSH && FINSH_USING_MSH
+    depends on !RT_USING_SOEM && !BSP_USING_IGH_ECAT
+    default n
+    help
+      Enable the GMAC control tool for debugging and testing.
+      It provides utilities for GMAC driver debugging, functional
+      testing and troubleshooting during development.
+
+endif
 
 endmenu

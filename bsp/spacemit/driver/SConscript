@@ -59,4 +59,7 @@ group += SConscript('cru_proxy/SConscript')
 if GetDepend('BSP_USING_I2C'):
     group += SConscript('i2c/SConscript')
 
+if GetDepend('BSP_USING_GMAC'):
+    group += SConscript('gmac/SConscript')
+
 Return('group')

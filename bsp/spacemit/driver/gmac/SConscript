@@ -1,0 +1,28 @@
+from building import *
+import os
+
+cwd = GetCurrentDir()
+
+src = [
+	'genphy.c',
+	'dwc_eth_qos.c',
+	'dwc_eth_qos_spacemit.c',
+]
+
+if GetDepend('RT_USING_SOEM') and GetDepend('BSP_USING_IGH_ECAT'):
+	raise Exception('GMAC can expose either SOEM or IGH EtherCAT, not both')
+
+if GetDepend('BSP_USING_MACCTL_TOOL'):
+	if GetDepend('RT_USING_SOEM') or GetDepend('BSP_USING_IGH_ECAT'):
+		raise Exception('macctl requires GMAC RT-Device mode (SOEM and IGH disabled)')
+	src.append('dwc_eth_qos_tool.c')
+
+CPPPATH = [cwd]
+
+if GetDepend('RT_USING_SOEM'):
+	CPPPATH.append(os.path.abspath(os.path.join(
+		cwd, '../../../../components/ethercat/soem/oshw/rtthread')))
+
+group = DefineGroup('K3-GMAC', src, depend=['BSP_USING_GMAC'], CPPPATH=CPPPATH)
+
+Return('group')

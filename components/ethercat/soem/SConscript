@@ -1,0 +1,25 @@
+from building import *
+
+cwd = GetCurrentDir()
+
+src = Glob('src/*.c')
+src += Glob('osal/rtthread/*.c')
+src += Glob('oshw/rtthread/*.c')
+src += Glob('samples/rtthread/*.c')
+
+CPPPATH = [
+    cwd + '/include',
+    cwd + '/include/soem',
+    cwd + '/osal',
+    cwd + '/osal/rtthread',
+    cwd + '/oshw/rtthread',
+]
+
+group = DefineGroup(
+    'SOEM',
+    src,
+    depend=['RT_USING_SOEM'],
+    CPPPATH=CPPPATH,
+)
+
+Return('group')

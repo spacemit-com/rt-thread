@@ -1,0 +1,8 @@
+from building import *
+
+objs = []
+
+if GetDepend('RT_USING_SOEM'):
+    objs += SConscript('soem/SConscript')
+
+Return('objs')

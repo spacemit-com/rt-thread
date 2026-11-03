@@ -1,0 +1,15 @@
+menuconfig RT_USING_ETHERCAT
+    bool "EtherCAT support"
+    default n
+
+if RT_USING_ETHERCAT
+
+config RT_USING_SOEM
+    bool "SOEM EtherCAT master"
+    default n
+    help
+        Enable the SOEM EtherCAT master core and the RT-Thread/RT-Smart
+        portability layer. The default NIC backend is a weak stub so the
+        complete stack can be built before the GMAC raw-frame driver is ready.
+
+endif

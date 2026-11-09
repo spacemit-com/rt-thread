@@ -116,6 +116,13 @@ config RT_TICK_PER_SECOND
     help
         System's tick frequency, Hz.
 
+config RT_USING_HRTIMER
+    bool "Enable high-resolution timer"
+    depends on ARCH_TIMER_HRTIMER
+    default n
+    help
+        Enable the OS high-resolution timer core and tick backend.
+
 config RT_USING_OVERFLOW_CHECK
     bool "Using stack overflow checking"
     default y if RT_USING_DEBUG

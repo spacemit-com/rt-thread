@@ -34,6 +34,7 @@
 #include <rtm.h>
 #include <rtatomic.h>
 #include <rtklibc.h>
+#include <ipc/completion.h>
 #ifdef RT_USING_LEGACY
 #include <rtlegacy.h>
 #endif
@@ -128,6 +129,49 @@ void rt_timer_check(void);
 void rt_timer_enter_sethook(void (*hook)(struct rt_timer *timer));
 void rt_timer_exit_sethook(void (*hook)(struct rt_timer *timer));
 #endif /* RT_USING_HOOK */
+
+#define RT_HRTIMER_FLAG_PINNED   (1U << 0)
+#define RT_HRTIMER_FLAG_PERIODIC (1U << 1)
+
+#define RT_HRTIMER_STATE_INACTIVE 0U
+#define RT_HRTIMER_STATE_QUEUED   1U
+#define RT_HRTIMER_STATE_RUNNING  2U
+
+#define RT_HRTIMER_UPDATE_DELAY     (1U << 0)
+#define RT_HRTIMER_UPDATE_FLAGS     (1U << 1)
+#define RT_HRTIMER_UPDATE_CALLBACK  (1U << 2)
+#define RT_HRTIMER_UPDATE_PARAMETER (1U << 3)
+
+struct rt_hrtimer
+{
+    rt_list_t node;
+    const char *name;
+    rt_uint64_t delay_ns;
+    rt_uint64_t expires;
+    rt_uint32_t owner_cpu;
+    rt_uint32_t target_cpu;
+    rt_uint32_t flags;
+    rt_uint32_t state;
+    rt_bool_t cancelled;
+    struct rt_completion done;
+    void (*callback)(void *parameter);
+    void *parameter;
+};
+
+extern struct rt_hrtimer rt_tick_hrtimer;
+
+rt_err_t rt_hrtimer_core_init(void);
+void rt_hrtimer_init(struct rt_hrtimer *timer, const char *name,
+                     rt_uint32_t flags,
+                     void (*callback)(void *parameter), void *parameter);
+void rt_hrtimer_set_target_cpu(struct rt_hrtimer *timer, rt_uint32_t cpu);
+rt_err_t rt_hrtimer_start(struct rt_hrtimer *timer, rt_uint64_t delay_ns);
+rt_err_t rt_hrtimer_stop(struct rt_hrtimer *timer);
+rt_err_t rt_hrtimer_restart(struct rt_hrtimer *timer, rt_uint64_t delay_ns);
+rt_err_t rt_hrtimer_update(struct rt_hrtimer *timer, rt_uint64_t delay_ns,
+                           rt_uint32_t flags, void (*callback)(void *),
+                           void *parameter, rt_uint32_t update_mask);
+rt_uint32_t rt_hrtimer_get_state(struct rt_hrtimer *timer);
 
 /**@}*/
 

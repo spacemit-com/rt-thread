@@ -3,6 +3,11 @@ import os
 
 src = Glob('*.c')
 cwd = GetCurrentDir()
+
+if not GetDepend('RT_USING_HRTIMER'):
+    SrcRemove(src, ['hrtimer.c', 'tick_timer.c'])
+else:
+    SrcRemove(src, ['tick.c'])
 inc = [os.path.join(cwd, '..', 'include')]
 
 if GetDepend('RT_USING_SMALL_MEM') == False:

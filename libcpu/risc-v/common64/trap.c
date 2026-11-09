@@ -21,6 +21,9 @@
 #include <interrupt.h>
 #include <plic.h>
 #include <tick.h>
+#ifdef ARCH_TIMER_HRTIMER
+#include "arch_timer.h"
+#endif
 
 #ifdef RT_USING_SMART
 #include <lwp_arch.h>
@@ -320,7 +323,11 @@ void handle_trap(rt_ubase_t scause, rt_ubase_t stval, rt_ubase_t sepc,
     {
         /* supervisor timer */
         rt_interrupt_enter();
+#ifdef ARCH_TIMER_HRTIMER
+        arch_timer_irq();
+#else
         tick_isr();
+#endif
         rt_interrupt_leave();
     }
 #ifdef RT_USING_SMP

@@ -2,6 +2,10 @@ from building import *
 
 cwd     = GetCurrentDir()
 src     = Glob('*.c') + Glob('*.cpp') + Glob('*_gcc.S')
+if not GetDepend('ARCH_TIMER_HRTIMER'):
+    SrcRemove(src, ['arch_timer.c'])
+if GetDepend('RT_USING_HRTIMER'):
+    SrcRemove(src, ['tick.c'])
 CPPPATH = [cwd]
 
 if not GetDepend('ARCH_USING_ASID'):

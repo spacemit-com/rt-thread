@@ -192,9 +192,15 @@ config BSP_USING_TIMER
       TIMERS2 and above are unused by Linux and safe to hand to the RTOS
       domain.
 
+config ARCH_TIMER_HRTIMER
+    bool "Use RISC-V SBI timer as hrtimer event provider"
+    default n
+    help
+      Provide the RISC-V SBI timer event backend for the OS hrtimer core.
+
 config BSP_TIMER_CLOCK_EVENT
     bool "Use K3 APB timer as hrtimer event device"
-    depends on BSP_USING_TIMER
+    depends on BSP_USING_TIMER && !ARCH_TIMER_HRTIMER
     default n
     help
       Give TIMERS2 counter0 a start op so that rt_clock_timer_register()

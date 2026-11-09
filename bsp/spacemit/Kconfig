@@ -33,6 +33,7 @@ config BOARD_SPACEMIT_K3
     select ARCH_RISCV_FPU_S
     select ARCH_RISCV_FPU_D
     select ARCH_RISCV_VECTOR
+    select ARCH_TIMER_HRTIMER
     select RT_USING_COMPONENTS_INIT
     select RT_USING_USER_MAIN
     select RT_USING_CACHE

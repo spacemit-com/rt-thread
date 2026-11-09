@@ -149,6 +149,9 @@ struct rt_clock_hrtimer
     rt_err_t             error;
     struct rt_completion completion;
     void (*timeout_func)(void *parameter);
+#ifdef ARCH_TIMER_HRTIMER
+    struct rt_hrtimer core;
+#endif
 };
 typedef struct rt_clock_hrtimer *rt_clock_hrtimer_t;
 
@@ -171,16 +174,20 @@ rt_uint64_t rt_clock_time_counter_to_ns(rt_uint64_t cnt);
 rt_uint64_t rt_clock_time_ns_to_counter(rt_uint64_t ns);
 
 rt_err_t rt_clock_time_set_timeout(rt_uint64_t delta);
+#ifndef RT_USING_HRTIMER
 void rt_clock_time_event_isr(void);
+#endif
 
 rt_err_t rt_clock_boottime_get_us(struct timeval *tv);
 rt_err_t rt_clock_boottime_get_s(time_t *t);
 rt_err_t rt_clock_boottime_get_ns(struct timespec *ts);
 
+#ifndef RT_USING_HRTIMER
 rt_uint64_t rt_clock_hrtimer_getres(void);
 unsigned long rt_clock_hrtimer_getfrq(void);
 rt_err_t rt_clock_hrtimer_settimeout(unsigned long cnt);
 void     rt_clock_hrtimer_process(void);
+#endif
 
 void     rt_clock_hrtimer_init(rt_clock_hrtimer_t timer,
                                     const char        *name,
@@ -202,7 +209,9 @@ rt_inline void rt_clock_hrtimer_keep_errno(rt_clock_hrtimer_t timer, rt_err_t er
 
 void rt_clock_hrtimer_delay_init(struct rt_clock_hrtimer *timer);
 void rt_clock_hrtimer_delay_detach(struct rt_clock_hrtimer *timer);
+#ifndef RT_USING_HRTIMER
 void rt_clock_hrtimer_process(void);
+#endif
 
 rt_err_t rt_clock_hrtimer_sleep(struct rt_clock_hrtimer *timer, unsigned long cnt);
 rt_err_t rt_clock_hrtimer_ndelay(struct rt_clock_hrtimer *timer, unsigned long ns);

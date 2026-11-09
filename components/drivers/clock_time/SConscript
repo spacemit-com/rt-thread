@@ -13,10 +13,14 @@ if not build_clock_time:
 
 src = [
     'clock_time_core.c',
-    'clock_hrtimer.c',
     'clock_boottime.c',
     'clock_timer.c',
 ]
+if GetDepend('RT_USING_HRTIMER'):
+    src += ['clock_rt_hrtimer.c']
+else:
+    src += ['clock_hrtimer.c']
+
 if GetDepend('RT_CLOCK_TIME_ARM_ARCH'):
     src += ['clock_time_arm_arch.c']
 

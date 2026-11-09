@@ -433,10 +433,12 @@ void rt_clock_timer_isr(rt_clock_timer_t *timer)
             }
         }
 
-    if (timer == _clock_timer_owner)
+#ifndef RT_USING_HRTIMER
+        if (timer == _clock_timer_owner)
         {
             rt_clock_time_event_isr();
         }
+#endif
 
         if (timer->parent.rx_indicate != RT_NULL)
         {

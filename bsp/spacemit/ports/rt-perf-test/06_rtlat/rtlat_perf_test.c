@@ -140,14 +140,22 @@ static struct rtlat_stat rtlat_irq_stat = { .records = rtlat_irq_records, .max_r
  */
 struct rtlat_hrtimer_ctx
 {
+    struct rt_hrtimer *timer;
     rt_uint64_t deadline_rd;
+    rt_uint64_t last_expires;
+    rt_uint64_t phase_ticks;
     struct rt_completion completion;
     struct rtlat_stat stat;
+    volatile rt_uint32_t callback_count;
+    volatile rt_uint32_t callback_cpu;
+    volatile rt_uint32_t callback_owner;
+    volatile rt_uint32_t owner_mask;
+    rt_bool_t measure_latency;
+    rt_bool_t phase_ok;
 };
 
-static struct rt_clock_hrtimer rtlat_hrtimer;
-static struct rtlat_hrtimer_ctx rtlat_hrtimer_ctx;
 static rt_uint64_t rtlat_hrtimer_records[RTLAT_SAMPLE_COUNT];
+static struct rtlat_stat rtlat_hrtimer_stat;
 
 static rt_uint64_t rtlat_now_ticks(void)
 {
@@ -353,8 +361,22 @@ static void rtlat_hrtimer_cb(void *parameter)
 {
     struct rtlat_hrtimer_ctx *ctx = (struct rtlat_hrtimer_ctx *)parameter;
     rt_uint64_t now = rtlat_now_ticks();
+    rt_uint32_t count = ctx->callback_count++;
 
-    rtlat_stat_add(&ctx->stat, now - ctx->deadline_rd);
+    ctx->callback_cpu = (rt_uint32_t)rt_hw_cpu_id();
+    ctx->callback_owner = __atomic_load_n(&ctx->timer->owner_cpu, __ATOMIC_ACQUIRE);
+    if (ctx->callback_owner < 32U)
+        ctx->owner_mask |= 1U << ctx->callback_owner;
+    if (ctx->measure_latency)
+    {
+        rtlat_stat_add(&ctx->stat, now - ctx->deadline_rd);
+    }
+    if (count != 0U && ctx->phase_ticks != 0ULL &&
+        ctx->timer->expires - ctx->last_expires != ctx->phase_ticks)
+    {
+        ctx->phase_ok = RT_FALSE;
+    }
+    ctx->last_expires = ctx->timer->expires;
     rt_completion_done(&ctx->completion);
 }
 
@@ -771,50 +793,159 @@ static void rtlat_test_timer_accuracy(void)
 
 static void rtlat_test_hrtimer_latency(void)
 {
-    struct rtlat_hrtimer_ctx *ctx = &rtlat_hrtimer_ctx;
-    rt_uint64_t ev_freq;
-    rt_uint64_t period_rd;
-    unsigned long delay_cnt;
+    struct rt_hrtimer timer;
+    struct rtlat_hrtimer_ctx ctx;
+    struct rt_hrtimer update_timer;
+    struct rtlat_hrtimer_ctx update_ctx;
+    struct rt_hrtimer fanout[4];
+    struct rtlat_hrtimer_ctx fanout_ctx[4];
+    rt_uint64_t period_rd = (rt_uint64_t)SOC_TIMER_FREQ * RTLAT_WAKEUP_PERIOD_US / 1000000ULL;
+    rt_uint64_t period_ns = (rt_uint64_t)RTLAT_WAKEUP_PERIOD_US * 1000ULL;
     rt_uint32_t i;
+    rt_bool_t nonpinned_ok = RT_FALSE;
+    rt_bool_t pinned_ok = RT_FALSE;
+    rt_bool_t periodic_ok = RT_FALSE;
+    rt_bool_t update_ok = RT_FALSE;
+    rt_bool_t stop_ok = RT_FALSE;
 
-    ev_freq = rt_clock_time_get_event_freq();
-    if (ev_freq == 0ULL) {
-        rt_kprintf("[RTLAT] hrtimer latency skipped: event freq is 0\n");
-        return;
-    }
+    rt_memset(&ctx, 0, sizeof(ctx));
+    ctx.timer = &timer;
+    ctx.stat.records = rtlat_hrtimer_records;
+    ctx.stat.max_records = RTLAT_SAMPLE_COUNT;
+    rtlat_stat_reset(&ctx.stat);
+    ctx.measure_latency = RT_TRUE;
+    ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&ctx.completion);
+    rt_hrtimer_init(&timer, "rtlhr", 0, rtlat_hrtimer_cb, &ctx);
 
-    period_rd = (rt_uint64_t)SOC_TIMER_FREQ * RTLAT_WAKEUP_PERIOD_US / 1000000ULL;
-    /* The delay is in source counter units, as in rt_clock_hrtimer_ndelay().
-     * The event device decides when the timer fires, not the delay unit. */
-    delay_cnt = (unsigned long)(rt_clock_time_get_freq() * RTLAT_WAKEUP_PERIOD_US / 1000000ULL);
-
-    ctx->stat.records = rtlat_hrtimer_records;
-    ctx->stat.max_records = RTLAT_SAMPLE_COUNT;
-    rtlat_stat_reset(&ctx->stat);
-    rt_completion_init(&ctx->completion);
-
-    rt_clock_hrtimer_init(&rtlat_hrtimer, "rtlhr",
-                          RT_TIMER_FLAG_ONE_SHOT | RT_TIMER_FLAG_HARD_TIMER,
-                          rtlat_hrtimer_cb, ctx);
-
-    for (i = 0; i < RTLAT_SAMPLE_COUNT; i++) {
-        rt_err_t err;
-
-        ctx->deadline_rd = rtlat_now_ticks() + period_rd;
-        err = rt_clock_hrtimer_start(&rtlat_hrtimer, delay_cnt);
-        if (err != RT_EOK) {
-            rt_kprintf("[RTLAT] hrtimer start failed at %u: %d\n", i, err);
-            break;
-        }
-        err = rt_completion_wait(&ctx->completion, rt_tick_from_millisecond(100));
-        if (err != RT_EOK) {
-            rt_kprintf("[RTLAT] hrtimer wait timeout at %u: %d\n", i, err);
-            rt_clock_hrtimer_stop(&rtlat_hrtimer);
+    for (i = 0; i < RTLAT_SAMPLE_COUNT; i++)
+    {
+        ctx.deadline_rd = rtlat_now_ticks() + period_rd;
+        if (rt_hrtimer_start(&timer, period_ns) != RT_EOK ||
+            rt_completion_wait(&ctx.completion, rt_tick_from_millisecond(100)) != RT_EOK)
+        {
+            rt_kprintf("[RTLAT] hrtimer latency failed at %u\n", i);
             break;
         }
     }
+    if (rt_hrtimer_get_state(&timer) != RT_HRTIMER_STATE_INACTIVE &&
+        rt_hrtimer_stop(&timer) != RT_EOK)
+    {
+        rt_kprintf("[RTLAT] hrtimer latency cleanup failed\n");
+    }
+    rtlat_hrtimer_stat = ctx.stat;
 
-    rt_clock_hrtimer_detach(&rtlat_hrtimer);
+    rt_memset(&ctx, 0, sizeof(ctx));
+    ctx.timer = &timer;
+    ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&ctx.completion);
+    rt_hrtimer_init(&timer, "rtlnp", 0, rtlat_hrtimer_cb, &ctx);
+    if (rt_hrtimer_start(&timer, period_ns) == RT_EOK &&
+        rt_completion_wait(&ctx.completion, rt_tick_from_millisecond(100)) == RT_EOK)
+    {
+        nonpinned_ok = ctx.callback_count == 1U &&
+                       ctx.callback_cpu == ctx.callback_owner &&
+                       ctx.callback_cpu < RTLAT_CPU_NR;
+    }
+    if (rt_hrtimer_get_state(&timer) != RT_HRTIMER_STATE_INACTIVE)
+        (void)rt_hrtimer_stop(&timer);
+
+    rt_memset(&ctx, 0, sizeof(ctx));
+    ctx.timer = &timer;
+    ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&ctx.completion);
+    rt_hrtimer_init(&timer, "rtlpin", RT_HRTIMER_FLAG_PINNED,
+                    rtlat_hrtimer_cb, &ctx);
+    rt_hrtimer_set_target_cpu(&timer, RTLAT_CPU);
+    pinned_ok = rt_hrtimer_start(&timer, period_ns) == RT_EOK &&
+                rt_completion_wait(&ctx.completion,
+                                   rt_tick_from_millisecond(100)) == RT_EOK &&
+                ctx.callback_count == 1U && ctx.callback_cpu == RTLAT_CPU &&
+                ctx.callback_owner == RTLAT_CPU;
+    if (!pinned_ok)
+        rt_kprintf("[RTLAT] hrtimer pinned check failed\n");
+    if (rt_hrtimer_get_state(&timer) != RT_HRTIMER_STATE_INACTIVE)
+        (void)rt_hrtimer_stop(&timer);
+
+    rt_memset(&ctx, 0, sizeof(ctx));
+    ctx.timer = &timer;
+    ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&ctx.completion);
+    rt_hrtimer_init(&timer, "rtlper", RT_HRTIMER_FLAG_PERIODIC,
+                    rtlat_hrtimer_cb, &ctx);
+    if (rt_hrtimer_start(&timer, period_ns) == RT_EOK)
+    {
+        periodic_ok = RT_TRUE;
+        for (i = 0; i < 4U; i++)
+        {
+            if (rt_completion_wait(&ctx.completion,
+                                   rt_tick_from_millisecond(100)) != RT_EOK)
+            {
+                periodic_ok = RT_FALSE;
+                break;
+            }
+        }
+        periodic_ok = periodic_ok && ctx.callback_count >= 4U && ctx.phase_ok;
+    }
+    if (rt_hrtimer_get_state(&timer) != RT_HRTIMER_STATE_INACTIVE &&
+        rt_hrtimer_stop(&timer) != RT_EOK)
+        periodic_ok = RT_FALSE;
+
+    rt_memset(&update_ctx, 0, sizeof(update_ctx));
+    update_ctx.timer = &update_timer;
+    update_ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&update_ctx.completion);
+    rt_hrtimer_init(&update_timer, "rtlupd", RT_HRTIMER_FLAG_PINNED,
+                    rtlat_hrtimer_cb, &update_ctx);
+    rt_hrtimer_set_target_cpu(&update_timer, RTLAT_CPU);
+    if (rt_hrtimer_start(&update_timer, 200000000ULL) == RT_EOK &&
+        rt_hrtimer_update(&update_timer, period_ns, 0, RT_NULL, RT_NULL,
+                          RT_HRTIMER_UPDATE_DELAY) == RT_EOK &&
+        rt_completion_wait(&update_ctx.completion,
+                           rt_tick_from_millisecond(100)) == RT_EOK)
+        update_ok = update_ctx.callback_count == 1U;
+    if (rt_hrtimer_get_state(&update_timer) != RT_HRTIMER_STATE_INACTIVE &&
+        rt_hrtimer_stop(&update_timer) != RT_EOK)
+        update_ok = RT_FALSE;
+
+    rt_memset(&ctx, 0, sizeof(ctx));
+    ctx.timer = &timer;
+    ctx.phase_ok = RT_TRUE;
+    rt_completion_init(&ctx.completion);
+    rt_hrtimer_init(&timer, "rtlstop", 0, rtlat_hrtimer_cb, &ctx);
+    stop_ok = rt_hrtimer_start(&timer, 20000000ULL) == RT_EOK &&
+              rt_hrtimer_stop(&timer) == RT_EOK &&
+              rt_hrtimer_get_state(&timer) == RT_HRTIMER_STATE_INACTIVE;
+    rt_thread_mdelay(30);
+    stop_ok = stop_ok && ctx.callback_count == 0U;
+
+    for (i = 0; i < 4U; i++)
+    {
+        rt_memset(&fanout_ctx[i], 0, sizeof(fanout_ctx[i]));
+        fanout_ctx[i].timer = &fanout[i];
+        fanout_ctx[i].phase_ok = RT_TRUE;
+        rt_completion_init(&fanout_ctx[i].completion);
+        rt_hrtimer_init(&fanout[i], "rtlfan", 0, rtlat_hrtimer_cb,
+                        &fanout_ctx[i]);
+        if (rt_hrtimer_start(&fanout[i], (rt_uint64_t)(i + 1U) * 1000000ULL) != RT_EOK)
+            rt_kprintf("[RTLAT] hrtimer fanout start failed at %u\n", i);
+    }
+    for (i = 0; i < 4U; i++)
+    {
+        if (rt_completion_wait(&fanout_ctx[i].completion,
+                               rt_tick_from_millisecond(100)) != RT_EOK)
+            rt_kprintf("[RTLAT] hrtimer fanout wait failed at %u\n", i);
+        if (rt_hrtimer_get_state(&fanout[i]) != RT_HRTIMER_STATE_INACTIVE)
+            (void)rt_hrtimer_stop(&fanout[i]);
+    }
+
+    rt_kprintf("[RTLAT] hrtimer checks nonpinned=%s pinned=%s periodic=%s update=%s stop=%s owners=%08x,%08x,%08x,%08x\n",
+               nonpinned_ok ? "pass" : "fail",
+               pinned_ok ? "pass" : "fail",
+               periodic_ok ? "pass" : "fail", update_ok ? "pass" : "fail",
+               stop_ok ? "pass" : "fail", fanout_ctx[0].owner_mask,
+               fanout_ctx[1].owner_mask, fanout_ctx[2].owner_mask,
+               fanout_ctx[3].owner_mask);
 }
 
 static void rtlat_print_all_results(void)
@@ -831,7 +962,7 @@ static void rtlat_print_all_results(void)
 #endif
     rtlat_print_result("irq wakeup", &rtlat_irq_stat);
     rtlat_print_result("timer accuracy", &rtlat_timer_stat);
-    rtlat_print_result("hrtimer latency", &rtlat_hrtimer_ctx.stat);
+    rtlat_print_result("hrtimer latency", &rtlat_hrtimer_stat);
 }
 
 static void rtlat_thread_entry(void *parameter)

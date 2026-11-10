@@ -179,6 +179,7 @@ void rt_hw_board_init(void)
 #endif
 
 #ifdef RT_USING_SMP
+    rt_smp_call_init();
     /* Install IPI handlers for SMP scheduler and inter-CPU calls */
     rt_hw_ipi_handler_install(RT_SCHEDULE_IPI, rt_scheduler_ipi_handler);
     rt_hw_ipi_handler_install(RT_STOP_IPI, rt_scheduler_ipi_handler);

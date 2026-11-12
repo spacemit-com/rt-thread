@@ -5,6 +5,9 @@ Import('RTT_ROOT')
 
 cwd     = GetCurrentDir()
 src     = Glob('*.c')
+# The self-test command is a bring-up aid, not part of a product image.
+if not GetDepend('BSP_USING_GPIO_TEST'):
+    src = [f for f in src if not str(f).endswith('gpio_test.c')]
 # dev_pin_dm.h, the IMSIC vector API and the SBI call interface live in these
 # framework/arch directories.
 CPPPATH = [cwd,

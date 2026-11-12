@@ -63,6 +63,16 @@ config BSP_USING_GPIO
       128 lines (four banks of 32) exposed through the RT-Thread pin framework
       as lines 0..127, with the aggregation interrupt handled per line.
 
+config BSP_USING_GPIO_TEST
+    bool "Enable K3 GPIO self-test command (msh: gpio_test)"
+    depends on BSP_USING_GPIO && RT_USING_FINSH && RT_USING_MSH
+    default n
+    help
+      Build driver/gpio/gpio_test.c, which exports the `gpio_test` msh
+      command (level / irq / lifecycle / stress). The level and IRQ commands
+      need one output line and one input line shorted together.
+      Default off: it is a bring-up aid, not part of a product image.
+
 config BSP_USING_I2C
     bool "Enable K3 I2C controller"
     depends on BSP_USING_SPACEMIT_CRU_PROXY

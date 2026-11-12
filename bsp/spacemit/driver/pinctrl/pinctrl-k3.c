@@ -22,32 +22,18 @@
 #include <drivers/syscon.h>
 
 #include "hwspinlock-k3.h"
+#include "pinctrl-k3.h"
 
 #define DBG_TAG "pinctrl.k3"
 #define DBG_LVL DBG_INFO
 #include <rtdbg.h>
 
 /* ------------------------------------------------------------------ */
-/* K3 MFPR register fields                                            */
-/* ------------------------------------------------------------------ */
-#define K3_MFPR_MUX_MASK    (0x7u << 0)     /* [2:0]   mux function          */
-#define K3_MFPR_STRONG_PULL (1u << 3)       /* strong pull-up, with pull-up  */
-#define K3_MFPR_DRIVE_SHIFT 9               /* [12:9]  drive step            */
-#define K3_MFPR_PULLDOWN    (1u << 13)
-#define K3_MFPR_PULLUP      (1u << 14)
-#define K3_MFPR_PULL_EN     (1u << 15)
-
-/* ------------------------------------------------------------------ */
 /* K3 pad numbering and "pinmux" cell packing                         */
 /* ------------------------------------------------------------------ */
-#define K3_PAD_MAX          163u        /* last pad of the K3 pin table      */
 #define K3_PAD_OFFSET_GAP   130u        /* pads above 130 skip two MFPR words */
 #define K3_PINMUX_PAD_SHIFT 16
 #define K3_PINMUX_FUNC_MASK 0xffffu
-
-/* IO rail declared by "power-source", in mV */
-#define K3_POWER_1V8        1800u
-#define K3_POWER_3V3        3300u
 
 /* ------------------------------------------------------------------ */
 /* K3 IO power domain and APBC secure access                          */
@@ -274,6 +260,122 @@ static rt_err_t k3_pinctrl_drive_field(rt_uint32_t pad, const struct k3_conf *co
 
     *out_field = (rt_uint32_t)tbl[i].val << K3_MFPR_DRIVE_SHIFT;
     return RT_EOK;
+}
+
+/* ------------------------------------------------------------------ */
+/* Register access shared with the shell test                         */
+/* ------------------------------------------------------------------ */
+static rt_err_t k3_pinctrl_hwspin_lock(rt_uint32_t id);
+
+/* Instance bound to the "spacemit,k3-pinctrl" node, RT_NULL when not probed. */
+static struct k3_pinctrl *k3_pinctrl_instance(void)
+{
+    struct rt_ofw_node *np;
+    struct rt_device_pin *pin;
+
+    np = rt_ofw_find_node_by_compatible(RT_NULL, "spacemit,k3-pinctrl");
+    if (!np)
+    {
+        return RT_NULL;
+    }
+
+    pin = rt_ofw_data(np);
+    rt_ofw_node_put(np);
+
+    return pin ? to_k3_pinctrl(&pin->parent) : RT_NULL;
+}
+
+rt_err_t k3_pinctrl_pad_read(rt_uint32_t pad, rt_uint32_t *out_value)
+{
+    struct k3_pinctrl *pctl = k3_pinctrl_instance();
+    rt_uint32_t offset;
+    rt_base_t level;
+    rt_err_t err;
+
+    if (!pctl)
+    {
+        return -RT_ENOSYS;
+    }
+
+    err = k3_pinctrl_pad_offset(pctl, pad, &offset);
+    if (err)
+    {
+        return err;
+    }
+
+    level = rt_spin_lock_irqsave(&pctl->lock);
+    *out_value = HWREG32((rt_uint8_t *)pctl->regs + offset);
+    rt_spin_unlock_irqrestore(&pctl->lock, level);
+
+    return RT_EOK;
+}
+
+rt_err_t k3_pinctrl_pad_update(rt_uint32_t pad, rt_uint32_t mask, rt_uint32_t value)
+{
+    struct k3_pinctrl *pctl = k3_pinctrl_instance();
+    rt_uint32_t offset, raw;
+    rt_base_t level;
+    rt_err_t err;
+
+    if (!pctl)
+    {
+        return -RT_ENOSYS;
+    }
+
+    err = k3_pinctrl_pad_offset(pctl, pad, &offset);
+    if (err)
+    {
+        return err;
+    }
+
+    /* the read-modify-write keeps the fields outside @mask */
+    err = k3_pinctrl_hwspin_lock(pctl->lock_mfpr);
+    if (err)
+    {
+        return err;
+    }
+
+    level = rt_spin_lock_irqsave(&pctl->lock);
+    raw  = HWREG32((rt_uint8_t *)pctl->regs + offset);
+    raw &= ~mask;
+    raw |= value & mask;
+    HWREG32((rt_uint8_t *)pctl->regs + offset) = raw;
+    rt_spin_unlock_irqrestore(&pctl->lock, level);
+
+    return k3_hwspinlock_unlock(pctl->lock_mfpr);
+}
+
+rt_err_t k3_pinctrl_drive_step(rt_uint32_t mA, rt_uint32_t power_mV,
+                               rt_uint32_t *out_step)
+{
+    const struct k3_ds_step *tbl;
+    rt_size_t nr, i;
+
+    if (power_mV == K3_POWER_1V8)
+    {
+        tbl = k3_ds_1v8_tbl;
+        nr  = K3_ARRAY_SIZE(k3_ds_1v8_tbl);
+    }
+    else if (power_mV == K3_POWER_3V3)
+    {
+        tbl = k3_ds_3v3_tbl;
+        nr  = K3_ARRAY_SIZE(k3_ds_3v3_tbl);
+    }
+    else
+    {
+        return -RT_EINVAL;
+    }
+
+    for (i = 0; i < nr; i++)
+    {
+        if (tbl[i].mA == mA)
+        {
+            *out_step = tbl[i].val;
+            return RT_EOK;
+        }
+    }
+
+    return -RT_EINVAL;
 }
 
 /* ------------------------------------------------------------------ */

@@ -44,6 +44,16 @@ config BSP_USING_PINCTRL
       It also selects the MFD syscon driver, which owns the APBC secure
       access window written around each IO power domain update.
 
+config BSP_USING_PINCTRL_TEST
+    bool "Enable K3 pinctrl self-test command (msh: pinctrl_test)"
+    depends on BSP_USING_PINCTRL && RT_USING_FINSH && RT_USING_MSH
+    default n
+    help
+      Build driver/pinctrl/pinctrl_test.c, which exports the `pinctrl_test`
+      msh command (get / mux / bias / drive / stress). Write commands save,
+      read back and restore the MFPR word of the pad they touch.
+      Default off: it is a bring-up aid, not part of a product image.
+
 config BSP_USING_GPIO
     bool "Enable K3 GPIO controller (0xd4019000)"
     select RT_USING_PIN

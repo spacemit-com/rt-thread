@@ -2,6 +2,9 @@ from building import *
 import os
 
 src = Glob('*.c')
+# The self-test command is a bring-up aid, not part of a product image.
+if not GetDepend('BSP_USING_PINCTRL_TEST'):
+    src = [f for f in src if not str(f).endswith('pinctrl_test.c')]
 CPPPATH = [GetCurrentDir(), os.path.join(GetCurrentDir(), '..', 'hwspinlock')]
 
 Return('group') if not GetDepend('BSP_USING_PINCTRL') else None

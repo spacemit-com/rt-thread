@@ -2,12 +2,14 @@
 #include <rthw.h>
 #include <rtthread.h>
 #include <encoding.h>
-#include <sbi.h>
 #include <drivers/clock_time.h>
 #include "../../../src/rt_hrtimer_internal.h"
 #include "arch_timer.h"
 
+#define CLOCK_TIME_NSEC_PER_SEC (1000000000ULL)
+
 static struct rt_hrtimer_event _arch_events[RT_CPUS_NR];
+static struct rt_hrtimer _arch_tick_hrtimers[RT_CPUS_NR];
 static rt_uint64_t _clock_timer_freq;
 
 static rt_uint64_t arch_read_time(void)
@@ -23,10 +25,21 @@ static rt_uint64_t arch_read_counter(struct rt_hrtimer_event *event)
     return arch_read_time();
 }
 
+/* Sstc lets S-mode program the timer directly, without the ecall into M-mode
+ * that sbi_set_timer() costs. The CSR is written by number because not every
+ * assembler in use knows the "stimecmp" name. Requires menvcfg.STCE to be set
+ * by the M-mode firmware. */
+rt_inline void arch_write_stimecmp(rt_uint64_t when)
+{
+    __asm__ __volatile__("csrw %0, %1" : : "i"(CSR_STIMECMP), "r"(when) : "memory");
+}
+
 static rt_err_t arch_set_next_event(struct rt_hrtimer_event *event,
                                     rt_uint64_t delta_ticks)
 {
-    sbi_set_timer(event->read_counter(event) + delta_ticks);
+    rt_uint64_t when = event->read_counter(event) + delta_ticks;
+
+    arch_write_stimecmp(when);
     set_csr(sie, SIE_STIE);
     return RT_EOK;
 }
@@ -35,7 +48,7 @@ static void arch_shutdown_event(struct rt_hrtimer_event *event)
 {
     RT_UNUSED(event);
     clear_csr(sie, SIE_STIE);
-    sbi_set_timer(UINT64_MAX);
+    arch_write_stimecmp(UINT64_MAX);
 }
 
 static void arch_event_handler(struct rt_hrtimer_event *event)
@@ -46,6 +59,11 @@ static void arch_event_handler(struct rt_hrtimer_event *event)
 static int arch_timer_init_cpu(unsigned int cpu)
 {
     struct rt_hrtimer_event *event = &_arch_events[cpu];
+
+    /* stimecmp has no defined reset value; park it with the interrupt masked
+     * so the first arm starts from a known state. */
+    clear_csr(sie, SIE_STIE);
+    arch_write_stimecmp(UINT64_MAX);
 
     event->cpu = cpu;
     event->rate = _clock_timer_freq;
@@ -63,6 +81,30 @@ static int arch_timer_init_cpu(unsigned int cpu)
 rt_weak rt_uint64_t rt_hw_get_clock_timer_freq(void)
 {
     return CLOCK_TIMER_FREQ;
+}
+
+static void arch_tick_callback(void *parameter)
+{
+    RT_UNUSED(parameter);
+    rt_tick_increase();
+}
+
+static rt_err_t arch_tick_hrtimer_init_cpu(unsigned int cpu)
+{
+    struct rt_hrtimer *tick_timer = &_arch_tick_hrtimers[cpu];
+    rt_uint64_t period_ns = CLOCK_TIME_NSEC_PER_SEC / RT_TICK_PER_SECOND;
+    rt_err_t err;
+
+    if (period_ns == 0)
+        period_ns = 1;
+
+    /* Use periodic mode - hrtimer core handles re-enqueue automatically */
+    rt_hrtimer_init(tick_timer, "arch_tick", RT_HRTIMER_FLAG_PINNED |
+                    RT_HRTIMER_FLAG_PERIODIC, arch_tick_callback, RT_NULL);
+    rt_hrtimer_set_target_cpu(tick_timer, cpu);
+
+    err = rt_hrtimer_start(tick_timer, period_ns);
+    return err;
 }
 
 int rt_hw_tick_init(void)
@@ -84,12 +126,11 @@ int rt_hw_tick_init(void)
     if (err != RT_EOK)
         return err;
     clear_csr(sie, SIE_STIE);
-    if (cpu == 0)
-    {
-        err = rt_tick_hrtimer_init();
-        if (err != RT_EOK)
-            return err;
-    }
+
+    err = arch_tick_hrtimer_init_cpu(cpu);
+    if (err != RT_EOK)
+        return err;
+
     return 0;
 }
 

@@ -158,8 +158,6 @@ struct rt_hrtimer
     void *parameter;
 };
 
-extern struct rt_hrtimer rt_tick_hrtimer;
-
 rt_err_t rt_hrtimer_core_init(void);
 void rt_hrtimer_init(struct rt_hrtimer *timer, const char *name,
                      rt_uint32_t flags,

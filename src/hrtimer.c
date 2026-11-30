@@ -55,6 +55,7 @@ struct rt_hrtimer_cpu_base
 static struct rt_hrtimer_cpu_base _cpu_base[RT_CPUS_NR];
 static rt_bool_t _core_ready;
 
+
 static rt_uint32_t _owner(struct rt_hrtimer *timer)
 {
     return __atomic_load_n(&timer->owner_cpu, __ATOMIC_ACQUIRE);
@@ -78,6 +79,8 @@ static void _lock_pair(rt_uint32_t a, rt_uint32_t b,
     locks->first = a < b ? a : b;
     locks->second = a < b ? b : a;
     locks->first_level = rt_spin_lock_irqsave(&_cpu_base[locks->first].lock);
+    /* Unused when both CPUs are the same; keep it defined for _unlock_pair. */
+    locks->second_level = locks->first_level;
     if (a != b)
         locks->second_level = rt_spin_lock_irqsave(&_cpu_base[locks->second].lock);
 }
@@ -1032,6 +1035,7 @@ static void _callback_done(struct rt_hrtimer_cpu_base *base,
     err = program_next(base);
     if (err != RT_EOK)
         _hrtimer_fatal(err);
+
     if (timer->cancelled || !(timer->flags & RT_HRTIMER_FLAG_PERIODIC))
     {
         _finish_timer(base, timer);
@@ -1041,7 +1045,6 @@ static void _callback_done(struct rt_hrtimer_cpu_base *base,
     rt_spin_unlock_irqrestore(&base->lock, level);
 
     err = _enqueue_select(timer, 0, RT_TRUE);
-    /* Success may publish a new owner or wake a stopper: no more timer access. */
     if (err != RT_EOK)
         _hrtimer_fatal(err);
 }

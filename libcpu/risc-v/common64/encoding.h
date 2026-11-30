@@ -749,6 +749,7 @@
 #define CSR_SCAUSE 0x142
 #define CSR_SBADADDR 0x143
 #define CSR_SIP 0x144
+#define CSR_STIMECMP 0x14D /* Sstc: supervisor timer compare */
 #define CSR_SPTBR 0x180
 #define CSR_MSTATUS 0x300
 #define CSR_MISA 0x301

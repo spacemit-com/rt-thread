@@ -37,6 +37,5 @@ rt_err_t rt_hrtimer_register_event(struct rt_hrtimer_event *event,
                                     const char *name_fmt, ...);
 void rt_hrtimer_event_handler(struct rt_hrtimer_event *event);
 void rt_hrtimer_event_handler_current(void);
-rt_err_t rt_tick_hrtimer_init(void);
 
 #endif /* __RT_HRTIMER_INTERNAL_H__ */

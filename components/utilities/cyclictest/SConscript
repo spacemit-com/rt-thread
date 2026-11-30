@@ -1,0 +1,9 @@
+from building import *
+
+cwd     = GetCurrentDir()
+src     = Glob('cyclictest.c')
+CPPPATH = [cwd]
+
+group = DefineGroup('cyclictest', src, depend=['RT_USING_CYCLICTEST'], CPPPATH=CPPPATH)
+
+Return('group')

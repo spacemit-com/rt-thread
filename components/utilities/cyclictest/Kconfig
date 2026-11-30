@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config RT_USING_CYCLICTEST
+    bool "Enable cyclictest latency measurement"
+    default n
+    depends on BOARD_SPACEMIT_K3 && RT_USING_CLOCK_TIME && RT_USING_SMP
+    depends on RT_USING_HRTIMER
+    depends on RT_USING_HEAP && RT_USING_FINSH && FINSH_USING_MSH
+    help
+        High resolution timer latency test, ported from rt-tests 0.92
+        cyclictest. Registered as the "cyclictest" msh command.
+
+        Each worker thread waits for an absolute deadline and records
+        (actual wake time - scheduled deadline) in microseconds, so the
+        number has the same meaning as Linux cyclictest -n. Deadlines
+        advance from the previous deadline; periods that cannot be met are
+        counted as "Skipped" instead of being reported as samples.
+
+        Run from msh:
+          cyclictest -n -i1000 -l1000      1 thread, 1000 samples
+          cyclictest -n -t4 -i1000 -l10000  4 threads, 10000 samples each
+          cyclictest -n -h1000 -l10000      histogram, 1 us buckets
+          cyclictest -n -a0 -p10 -l1000     bind CPU 0, priority 10
+
+        Always pass -l or -D: msh cannot deliver Ctrl-C to a running command,
+        so an unbounded run keeps the shell busy until the board is reset.
+
+        Timestamps use the K3 rdtime counter (24 MHz). Each worker uses a
+        one-shot rt_hrtimer and waits for its completion callback. Wakeups
+        require the per-CPU architectural timer provider; there is no
+        tick-based fallback. Worker affinity does not pin timer callbacks.
+
+        This file is GPL-2.0-only. Linking it into a firmware image makes
+        that image a GPL derivative; decide that before enabling this option.

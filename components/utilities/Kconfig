@@ -245,6 +245,7 @@ config RT_USING_RESOURCE_ID
 rsource "libadt/Kconfig"
 rsource "rt-link/Kconfig"
 rsource "benchmark/Kconfig"
+rsource "cyclictest/Kconfig"
 rsource "stress-ng/Kconfig"
 
 endmenu

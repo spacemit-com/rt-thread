@@ -1,0 +1,23 @@
+stress-ng source subset for RT-Thread
+
+Repository: https://github.com/ColinIanKing/stress-ng
+Tag: V0.18.12
+Commit: d4eef982dc98fe915aa82303c0a24070d0a51b00
+Annotated tag object: aab3b4fc2eb86dd86f3eee47f4f192aa4e2abe9f
+
+Original file SHA-256:
+4ab54e0cc13a1a8cca7c9abdc83ba7c66b2e0014eb4e424aea594c1c750120e3  stress-cpu.c
+9da25676ef407280f1bc020c51ce0328144ae336ca2970678fdf500f62cfce3a  stress-vm.c
+462280a93a1d7b05ca2b8f063eb372024ac529d87abeaa0af7d9ce8aa7414401  core-bitops.h
+60f01c4997e016b7a46d7265a1704015dfe03cc5a9fe10472e550e5ea034861b  core-mwc.c
+8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643  COPYING
+
+Source URLs use the commit above, for example:
+https://raw.githubusercontent.com/ColinIanKing/stress-ng/d4eef982dc98fe915aa82303c0a24070d0a51b00/stress-cpu.c
+
+The CPU and upstream memory kernels are adapted GPL-2.0-or-later code,
+not an independent reimplementation. See individual source headers and
+component README files for the exact selected methods and modifications.
+The original independently implemented memstress modes remain distinguished
+from the upstream modes; their presence does not relicense the imported code.
+This is a subset port, not a Linux process/VM emulation or full stress-ng CLI.

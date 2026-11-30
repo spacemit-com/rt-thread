@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+menuconfig RT_USING_CPUSTRESS
+    bool "Enable CPU stress test (stress-ng V0.18.12 methods, GPL-2.0+)"
+    default n
+    depends on RT_USING_HEAP && RT_USING_FINSH && FINSH_USING_MSH
+    help
+        Background CPU load from the portable stress-ng V0.18.12 cpu
+        methods bitops, gcd, int32, int64 and, optionally, float, double
+        and matrixprod. --workers=1..RT_CPUS_NR threads; --bind pins
+        worker i to CPU i, --cpu=C pins a single worker to CPU C (same
+        options as memstress). --load sets a duty cycle (default 90).
+        Integer method results are checked against the upstream expected
+        values; FP methods are range checked and periodically compared
+        for exact numeric equality with a reference result.
+        Commands: cpustress start, cpustress status, cpustress stop.
+
+        The method code is derived from stress-ng and is licensed
+        GPL-2.0-or-later (see COPYING). A firmware image that links it
+        must be distributed under GPL terms, including corresponding
+        source and the copyright notices.
+
+if RT_USING_CPUSTRESS
+config CPUSTRESS_FLOAT
+    bool "Include float, double and matrixprod methods"
+    default y
+    help
+        Requires FPU or soft-float support and libm sin/sinf/cos/cosf.
+        matrixprod uses long double (IEEE quad, software emulated, on
+        RV64 lp64d) and allocates 3 x 128 x 128 long double per worker
+        (768 KiB with 16-byte long double) while it runs.
+
+config CPUSTRESS_YIELD_MS
+    int "Maximum busy time before a worker sleeps one tick (ms)"
+    range 10 10000
+    default 100
+    help
+        Workers at every --load, including 100, sleep one tick at least
+        this often, so idle and lower-priority threads (including idle
+        thread resource reclamation) are not starved indefinitely.
+
+config CPUSTRESS_RESERVE_KB
+    int "Minimum free heap to retain at start (KiB)"
+    range 0 65536
+    default 1024
+    help
+        Admission check only: other tasks can allocate after the check.
+endif

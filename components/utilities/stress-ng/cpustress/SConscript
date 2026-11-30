@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+from building import *
+
+cwd = GetCurrentDir()
+group = DefineGroup('cpustress', ['cpustress.c', 'cpustress_methods.c'],
+                    depend=['RT_USING_CPUSTRESS'], CPPPATH=[cwd],
+                    LOCAL_CCFLAGS=' -O2 -Wall -Wextra')
+Return('group')

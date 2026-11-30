@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+from building import *
+
+cwd = GetCurrentDir()
+src = ['memstress.c', 'memstress_workloads.c']
+# GPL-2.0-or-later stress-ng derived methods; only built when selected.
+if GetDepend(['MEMSTRESS_UPSTREAM']):
+    src += ['memstress_upstream.c']
+group = DefineGroup('memstress', src,
+                    depend=['RT_USING_MEMSTRESS'], CPPPATH=[cwd],
+                    LOCAL_CCFLAGS=' -O2 -Wall -Wextra')
+Return('group')

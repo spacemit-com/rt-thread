@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+menuconfig RT_USING_MEMSTRESS
+    bool "Enable native memory stress tests"
+    default n
+    depends on RT_USING_HEAP && RT_USING_FINSH && FINSH_USING_MSH
+    help
+        Background read/write/copy, pattern verification and heap churn.
+        Native RT-Thread workloads inspired by stress-ng, not a Linux ABI
+        port. All workers together share the --bytes budget.
+        Commands: memstress start, memstress status, memstress stop.
+        Compact options (--bytes=8M --workers=4) fit small msh argv limits.
+
+if RT_USING_MEMSTRESS
+config MEMSTRESS_MAX_WORKERS
+    int "Maximum worker threads"
+    range 1 16
+    default 4
+
+config MEMSTRESS_RESERVE_KB
+    int "Minimum free heap to retain at start (KiB)"
+    range 256 65536
+    default 4096
+    help
+        Admission check only: other tasks can allocate after the check.
+        The test still handles allocation failure and cleans up resources.
+
+config MEMSTRESS_PATTERN
+    bool "Include pattern verification"
+    default y
+
+config MEMSTRESS_HEAP
+    bool "Include heap allocation churn"
+    default y
+
+config MEMSTRESS_UPSTREAM
+    bool "Include stress-ng V0.18.12 vm methods (--test=upstream, GPL-2.0+)"
+    default n
+    help
+        Adds memstress_upstream.c: checkerboard, gray, incdec, read64,
+        walk-0d, walk-1d, write64 and zero-one adapted from stress-ng
+        V0.18.12 stress-vm.c, plus "all" cycling over them. Patterns,
+        access order, error units and bogo counters follow upstream;
+        stop checks are per 64 KiB chunk. The pattern test's same-named
+        methods remain independent implementations.
+
+        memstress_upstream.c is licensed GPL-2.0-or-later (see COPYING).
+        Linking it makes the firmware image subject to the GPL; the rest
+        of memstress stays Apache-2.0. Decide that before enabling.
+endif

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+menu "Native stress tests (stress-ng adapted)"
+rsource "memstress/Kconfig"
+rsource "cpustress/Kconfig"
+endmenu

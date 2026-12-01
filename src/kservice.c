@@ -150,17 +150,17 @@ rt_weak const char *rt_hw_cpu_arch(void)
  */
 void rt_show_version(void)
 {
-    rt_kprintf("\n \\ | /\n");
+    LOG_I("\n \\ | /");
 #if defined(RT_USING_SMART)
-    rt_kprintf("- RT -     Thread Smart Operating System\n");
+    LOG_I("- RT -     Thread Smart Operating System");
 #elif defined(RT_USING_NANO)
-    rt_kprintf("- RT -     Thread Nano Operating System\n");
+    LOG_I("- RT -     Thread Nano Operating System");
 #else
-    rt_kprintf("- RT -     Thread Operating System\n");
+    LOG_I("- RT -     Thread Operating System");
 #endif
-    rt_kprintf(" / | \\     %d.%d.%d build %s %s\n",
+    LOG_I(" / | \\     %d.%d.%d build %s %s",
                (rt_int32_t)RT_VERSION_MAJOR, (rt_int32_t)RT_VERSION_MINOR, (rt_int32_t)RT_VERSION_PATCH, __DATE__, __TIME__);
-    rt_kprintf(" 2006 - 2024 Copyright by RT-Thread team\n");
+    LOG_I(" 2006 - 2024 Copyright by RT-Thread team");
 }
 RTM_EXPORT(rt_show_version);
 

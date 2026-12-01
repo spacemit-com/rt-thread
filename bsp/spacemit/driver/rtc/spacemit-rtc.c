@@ -41,7 +41,7 @@
 #include "spacemit-rtc.h"
 
 #define DBG_TAG "drv.rtc"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 static struct k3_rtc *k3_rtc_global;

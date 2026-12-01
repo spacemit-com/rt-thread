@@ -33,7 +33,7 @@
 #include "sbi.h"
 
 #define DBG_TAG "gpio.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #define K3_GPIO_NR_BANKS        4u

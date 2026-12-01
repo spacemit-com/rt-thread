@@ -25,7 +25,7 @@
 #include "i2c-k3.h"
 
 #define DBG_TAG "i2c.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 static struct spacemit_i2c_dev *to_spacemit_i2c_dev(struct rt_i2c_bus_device *dev)

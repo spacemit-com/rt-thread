@@ -34,7 +34,7 @@
 #include "k3_timer.h"
 
 #define DBG_TAG "timer.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 /* Driver tuning; the register and block definitions are in k3_timer.h. */

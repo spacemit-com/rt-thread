@@ -22,7 +22,7 @@
 #include "hwspinlock-k3.h"
 
 #define DBG_TAG "hwspinlock.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 /* Register offsets of the K3 lock block. */

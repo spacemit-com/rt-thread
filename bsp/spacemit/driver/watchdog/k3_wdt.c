@@ -32,7 +32,7 @@
 #include <drivers/dev_watchdog.h>
 
 #define DBG_TAG "wdt.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #include "k3_wdt.h"

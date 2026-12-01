@@ -25,7 +25,7 @@
 #include "pinctrl-k3.h"
 
 #define DBG_TAG "pinctrl.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 /* ------------------------------------------------------------------ */

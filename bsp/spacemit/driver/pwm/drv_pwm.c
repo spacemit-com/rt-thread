@@ -14,7 +14,7 @@
 #include "spacemit_cru_proxy_transport.h"
 
 #define DBG_TAG "pwm.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #define K3_PWM_CR       0x00

@@ -41,7 +41,7 @@
 #include "spacemit_cru_proxy.h"
 
 #define DBG_TAG "can.k3"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #include "can-k3.h"

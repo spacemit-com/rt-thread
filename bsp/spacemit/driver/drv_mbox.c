@@ -17,7 +17,7 @@
 #include "drv_mbox.h"
 
 #define DBG_TAG "drv.mbox"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 struct mbox_dev

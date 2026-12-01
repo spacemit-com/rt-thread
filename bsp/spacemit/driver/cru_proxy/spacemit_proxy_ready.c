@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <rtthread.h>
 
+#define DBG_TAG "cru.proxy"
+#define DBG_LVL DBG_WARNING
+#include <rtdbg.h>
+
 #include "spacemit_cru_proxy_protocol.h"
 #include "spacemit_cru_proxy_transport.h"
 
@@ -48,14 +52,14 @@ static int spacemit_proxy_ready_init(void)
 
         if (err)
         {
-            rt_kprintf("CRU proxy: %s not ready after %d ms: %s\n",
+            LOG_E("CRU proxy: %s not ready after %d ms: %s",
                     proxy_ready_services[i], PROXY_READY_TIMEOUT_MS,
                     rt_strerror(err));
             return (int)err;
         }
     }
 
-    rt_kprintf("CRU proxy: clk/reset endpoints ready\n");
+    LOG_I("CRU proxy: clk/reset endpoints ready");
     return 0;
 }
 INIT_EXPORT(spacemit_proxy_ready_init, "2.1");

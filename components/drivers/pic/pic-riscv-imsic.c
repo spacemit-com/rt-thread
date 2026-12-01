@@ -33,7 +33,7 @@
 #include <drivers/ofw.h>
 #include <drivers/ofw_io.h>
 
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
 #include <ioremap.h>
 #endif
 
@@ -419,7 +419,7 @@ static rt_err_t imsic_ofw_probe(struct rt_ofw_node *np,
 
     {
         rt_size_t region = (rt_size_t)1 << (hart_bits + guest_bits + 12);
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
         g_imsic_cfg.base_va = (rt_ubase_t)
             rt_ioremap((void *)g_imsic_cfg.base_pa, region);
         if (!g_imsic_cfg.base_va)

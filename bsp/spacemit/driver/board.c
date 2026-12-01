@@ -69,11 +69,10 @@ static void wait_for_linux_driver_ready(void)
 #endif
 }
 
-#ifdef RT_USING_SMART
+#ifdef ARCH_MM_MMU
 #include "riscv_mmu.h"
 #include "mmu.h"
-#include "page.h"
-#include "lwp_arch.h"
+#include <mm_page.h>
 
 #ifdef RT_USING_OFW
 #include <drivers/ofw_fdt.h>
@@ -95,19 +94,18 @@ struct mem_desc platform_mem_desc[] = {
      (rt_size_t)ARCH_MAP_FAILED, NORMAL_MEM},
 };
 #define NUM_MEM_DESC (sizeof(platform_mem_desc) / sizeof(platform_mem_desc[0]))
-#endif /* RT_USING_SMART */
+#endif /* ARCH_MM_MMU */
 
 #define IOREMAP_SIZE (1ul << 30)
 
-#ifndef ARCH_REMAP_KERNEL
-#define IOREMAP_VEND USER_VADDR_START
-#else
+/* The kernel always runs in the high half, so the ioremap window is placed
+ * at the top of the canonical address range for both RT-Smart and
+ * kernel-only builds. */
 #define IOREMAP_VEND 0ul
-#endif
 
 void rt_hw_board_init(void)
 {
-#ifdef RT_USING_SMART
+#ifdef ARCH_MM_MMU
     /* init data structure */
     rt_hw_mmu_map_init(&rt_kernel_space,
                        (void *)(IOREMAP_VEND - IOREMAP_SIZE),

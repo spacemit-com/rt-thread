@@ -236,7 +236,7 @@ void rt_hw_percpu_hartid_init(rt_ubase_t *percpu_ptr, rt_ubase_t hartid)
 void secondary_cpu_entry(void)
 {
 
-#ifdef RT_USING_SMART
+#ifdef ARCH_MM_MMU
     /* switch to kernel address space */
     rt_hw_aspace_switch(&rt_kernel_space);
 #endif

@@ -25,7 +25,7 @@
 #include <drivers/ofw.h>
 #include <drivers/ofw_io.h>
 
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
 #include <ioremap.h>
 #endif
 
@@ -391,7 +391,7 @@ static rt_err_t aplic_ofw_probe(struct rt_ofw_node *np,
     _aplic.nsources = nsources;
     rt_spin_lock_init(&_aplic.lock);
 
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
     _aplic.base = rt_ioremap((void *)(rt_ubase_t)addr, (rt_size_t)size);
     if (!_aplic.base)
     {

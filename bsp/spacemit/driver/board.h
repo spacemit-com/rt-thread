@@ -21,11 +21,9 @@ extern unsigned int __bss_end;
  */
 
 #ifndef KERNEL_VADDR_START
-#ifdef RT_USING_SMART
+/* The K3 kernel is always linked at the Sv39 high-half address
+ * (link_smart.lds), with or without RT-Smart. */
 #define KERNEL_VADDR_START  0xFFFFFFC000000000UL
-#else
-#define KERNEL_VADDR_START  0x100200000UL
-#endif
 #endif
 
 #define RT_HW_HEAP_BEGIN  ((void *)&__bss_end)

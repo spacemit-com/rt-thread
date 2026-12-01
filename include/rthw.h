@@ -61,7 +61,7 @@ enum RT_HW_CACHE_OPS
  */
 #ifdef RT_USING_CACHE
 
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
 #include <cache.h>
 #endif
 

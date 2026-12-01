@@ -26,9 +26,11 @@
 #include <riscv_mmu.h>
 #include <tlb.h>
 
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
+#include <ioremap.h>
+#endif
 #ifdef RT_USING_SMART
 #include <board.h>
-#include <ioremap.h>
 #include <lwp_user_mm.h>
 #endif
 
@@ -266,7 +268,7 @@ static void rt_hw_percpu_mmu_init_check(void)
         page_table += ARCH_PAGE_SIZE;
     }
 }
-#endif /* RT_USING_SMP && RT_USING_SMART */
+#endif /* RT_USING_SMP && ARCH_MM_MMU */
 
 /**
  * @brief Maps a virtual address space to a physical address space.
@@ -569,7 +571,7 @@ void rt_hw_mmu_unmap(struct rt_aspace *aspace, void *v_addr, size_t size)
     }
 }
 
-#ifdef RT_USING_SMART
+#if defined(RT_USING_SMART) || defined(ARCH_REMAP_KERNEL)
 static inline void _init_region(void *vaddr, size_t size)
 {
     rt_ioremap_start = vaddr;
@@ -585,7 +587,9 @@ static inline void _init_region(void *vaddr, size_t size)
 }
 #endif
 
-#if defined(RT_USING_SMART) && defined(ARCH_REMAP_KERNEL)
+/* A remapped kernel (ARCH_REMAP_KERNEL) always lives in the high half,
+ * whether RT-Smart is enabled or not. */
+#ifdef ARCH_REMAP_KERNEL
 #define KERN_SPACE_START ((void *)KERNEL_VADDR_START)
 #define KERN_SPACE_SIZE  (0xfffffffffffff000UL - KERNEL_VADDR_START + 0x1000)
 #else

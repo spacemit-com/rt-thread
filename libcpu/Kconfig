@@ -305,7 +305,7 @@ endif
 
 config ARCH_REMAP_KERNEL
     bool
-    depends on RT_USING_SMART
+    depends on ARCH_MM_MMU
     help
         Remapping kernel image to high virtual address region
 

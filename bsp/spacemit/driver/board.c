@@ -8,6 +8,10 @@
 #include <rtthread.h>
 #include <rtdevice.h>
 
+#define DBG_TAG "board"
+#define DBG_LVL DBG_WARNING
+#include <rtdbg.h>
+
 #ifdef RT_USING_SMP
 #include <smp_call.h>
 #include "interrupt.h"
@@ -52,18 +56,18 @@ static void wait_for_linux_driver_ready(void)
         volatile rt_uint8_t *status =
             (volatile rt_uint8_t *)((rt_ubase_t)rsc_va + K3_RSC_VDEV_STATUS_OFF);
 
-        rt_kprintf("Waiting for Linux virtio driver ready...\n");
+        LOG_I("Waiting for Linux virtio driver ready...");
 
         while (!(*status & VIRTIO_CONFIG_STATUS_DRIVER_OK))
         {
             /* Busy wait - Linux should set this shortly after boot */
         }
 
-        rt_kprintf("Linux virtio driver ready (status=0x%02x)\n", *status);
+        LOG_I("Linux virtio driver ready (status=0x%02x)", *status);
     }
     else
     {
-        rt_kprintf("WARNING: resource table not initialized, skipping Linux wait\n");
+        LOG_W("resource table not initialized, skipping Linux wait");
     }
 #undef K3_RSC_VDEV_STATUS_OFF
 #endif
@@ -135,7 +139,7 @@ void rt_hw_board_init(void)
      * so that IMSIC/APLIC OFW probes can find their nodes. */
     if (rt_fdt_unflatten() != RT_EOK)
     {
-        rt_kprintf("ERROR: rt_fdt_unflatten failed — OFW drivers will not probe\n");
+        LOG_E("rt_fdt_unflatten failed — OFW drivers will not probe");
     }
 #endif
 
@@ -146,7 +150,7 @@ void rt_hw_board_init(void)
      * and allows RT-Thread to wait for Linux to be ready before enabling interrupts. */
     if (k3_openamp_early_init_from_dts("rtt-amp") == RT_EOK)
     {
-        rt_kprintf("OpenAMP early init done\n");
+        LOG_I("OpenAMP early init done");
 
         /* Wait for Linux to set virtio driver status to DRIVER_OK.
          * This ensures Linux is ready to handle interrupts before we initialize APLIC. */
@@ -154,7 +158,7 @@ void rt_hw_board_init(void)
     }
     else
     {
-        rt_kprintf("WARNING: OpenAMP early init failed - communication may not work\n");
+        LOG_W("OpenAMP early init failed - communication may not work");
     }
 #endif
 
@@ -185,6 +189,6 @@ void rt_hw_board_init(void)
 #endif
 
 #ifdef RT_USING_HEAP
-    rt_kprintf("heap: [0x%p - 0x%p]\n", RT_HW_HEAP_BEGIN, RT_HW_HEAP_END);
+    LOG_I("heap: [0x%p - 0x%p]", RT_HW_HEAP_BEGIN, RT_HW_HEAP_END);
 #endif
 }

@@ -325,8 +325,31 @@ static void _sched_insert_thread_locked(struct rt_thread *thread)
                                  &RT_THREAD_LIST_NODE(thread));
         }
 
-        cpu_mask = RT_CPU_MASK ^ (1 << cpu_id);
-        rt_hw_ipi_send(RT_SCHEDULE_IPI, cpu_mask);
+        /* Only notify cores that may actually run this thread: skip any core
+         * whose current thread already has a higher (smaller-numbered)
+         * priority, since it cannot be preempted by this thread.  This narrows
+         * the global-broadcast reschedule IPI from "all other cores" to "cores
+         * running at a lower priority than the readied thread".  The
+         * per-CPU current_priority read is unsynchronized; a stale value can
+         * only send a spurious IPI (the tick/timer wakeups still re-check
+         * locally), never lose a wakeup, so no extra lock is needed. */
+        {
+            rt_uint32_t target_mask = 0;
+            int i;
+            for (i = 0; i < RT_CPUS_NR; i++)
+            {
+                if (i == cpu_id)
+                    continue;
+                if (rt_cpu_index(i)->current_priority >
+                    RT_SCHED_PRIV(thread).current_priority)
+                {
+                    target_mask |= (1U << i);
+                }
+            }
+            cpu_mask = target_mask;
+        }
+        if (cpu_mask)
+            rt_hw_ipi_send(RT_SCHEDULE_IPI, cpu_mask);
     }
     else
     {

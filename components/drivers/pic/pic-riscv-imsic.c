@@ -234,13 +234,21 @@ static void imsic_irq_send_ipi(struct rt_pic_irq *pirq, rt_bitmap_t *cpumask)
         if (!rt_bitmap_test_bit(cpumask, cpu))
             continue;
 
-        /* Set the pending bit for this vector on the target CPU */
-        rt_atomic_or(&_ipi_pending[cpu], (rt_atomic_t)(1u << vector));
-
-        /* Trigger the IMSIC interrupt on the target hart via MMIO MSI */
-        __raw_writel((rt_uint32_t)IMSIC_IPI_ID,
-                     (void *)(g_imsic_cfg.base_va +
-                               (rt_ubase_t)cpu * g_imsic_cfg.file_size));
+        /* Set the pending bit for this vector on the target CPU.
+         * If the bit was already set, an MSI is already in-flight and the
+         * target will dispatch this vector on its next IPI entry; skip the
+         * redundant MMIO write to shorten the SIE=0 window on the sender. */
+        {
+            rt_atomic_t old = rt_atomic_or(&_ipi_pending[cpu],
+                                           (rt_atomic_t)(1u << vector));
+            if (!(old & (rt_atomic_t)(1u << vector)))
+            {
+                /* Trigger the IMSIC interrupt on the target hart via MMIO MSI */
+                __raw_writel((rt_uint32_t)IMSIC_IPI_ID,
+                             (void *)(g_imsic_cfg.base_va +
+                                       (rt_ubase_t)cpu * g_imsic_cfg.file_size));
+            }
+        }
     }
 }
 

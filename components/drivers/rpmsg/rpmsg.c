@@ -17,7 +17,7 @@
 #include <drivers/core/power_domain.h>
 
 #define DBG_TAG "rtdm.rpmsg"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 static rt_uint32_t rpmsg_mode = RT_RPMSG_MODE_SLAVE;

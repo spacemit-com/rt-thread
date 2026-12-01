@@ -13,7 +13,7 @@
 #include <rtdevice.h>
 
 #define DBG_TAG "virtio.dev.rpmsg"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #include "virtio_config/virtio-rpmsg.h"

@@ -11,7 +11,7 @@
 #include <rtthread.h>
 
 #define DBG_TAG "virtio.mmio"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #include <mmu.h>

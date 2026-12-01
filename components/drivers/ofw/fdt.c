@@ -20,7 +20,7 @@
 #endif
 
 #define DBG_TAG "rtdm.ofw"
-#define DBG_LVL DBG_INFO
+#define DBG_LVL DBG_WARNING
 #include <rtdbg.h>
 
 #include "ofw_internal.h"

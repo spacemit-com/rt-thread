@@ -21,6 +21,10 @@
 #include <rtthread.h>
 #include <rthw.h>
 
+#define DBG_TAG "net.lwip"
+#define DBG_LVL DBG_WARNING
+#include <rtdbg.h>
+
 #include <arch/sys_arch.h>
 #include <lwip/sys.h>
 #include <lwip/opt.h>
@@ -94,7 +98,7 @@ int lwip_system_init(void)
     }
     rt_sem_detach(&done_sem);
 
-    rt_kprintf("lwIP-%d.%d.%d initialized!\n", LWIP_VERSION_MAJOR, LWIP_VERSION_MINOR, LWIP_VERSION_REVISION);
+    LOG_I("lwIP-%d.%d.%d initialized!", LWIP_VERSION_MAJOR, LWIP_VERSION_MINOR, LWIP_VERSION_REVISION);
 
     init_ok = RT_TRUE;
 

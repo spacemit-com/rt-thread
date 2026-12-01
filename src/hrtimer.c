@@ -1032,9 +1032,31 @@ static void _callback_done(struct rt_hrtimer_cpu_base *base,
     base->running = RT_NULL;
     base->in_event = RT_FALSE;
 
-    err = program_next(base);
-    if (err != RT_EOK)
-        _hrtimer_fatal(err);
+    /*
+     * A pinned periodic timer comes back to this same base below, and
+     * _enqueue_on_cpu() always programs the event after re-inserting it.
+     * Programming the queue here first would arm a queue that is about to
+     * change and cost a second timer ecall on every period - the 1 ms tick is
+     * exactly this case.  An unpinned timer may migrate, and a finished one
+     * leaves the queue to the next timer, so those must program now.
+     */
+    if (timer->cancelled || !(timer->flags & RT_HRTIMER_FLAG_PERIODIC) ||
+        !(timer->flags & RT_HRTIMER_FLAG_PINNED) ||
+        timer->target_cpu != (rt_uint32_t)rt_hw_cpu_id())
+    {
+        /*
+         * An empty queue still has to be masked, but rt_hrtimer_event_handler()
+         * does exactly that on its next loop pass because next_deadline is 0.
+         * Programming it here as well would repeat the same shutdown ecall on
+         * every one-shot expiry, which is the common case for this component.
+         */
+        if (first_timer(base))
+        {
+            err = program_next(base);
+            if (err != RT_EOK)
+                _hrtimer_fatal(err);
+        }
+    }
 
     if (timer->cancelled || !(timer->flags & RT_HRTIMER_FLAG_PERIODIC))
     {
@@ -1055,24 +1077,46 @@ void rt_hrtimer_event_handler(struct rt_hrtimer_event *event)
     struct rt_hrtimer *timer;
     rt_base_t level;
     rt_uint64_t now;
+    rt_bool_t first_pass = RT_TRUE;
 
     if (!event || event->cpu >= RT_CPUS_NR)
         return;
     base = &_cpu_base[event->cpu];
-    level = rt_spin_lock_irqsave(&base->lock);
-    base->next_deadline = 0;
-    rt_spin_unlock_irqrestore(&base->lock, level);
 
     for (;;)
     {
         level = rt_spin_lock_irqsave(&base->lock);
+
+        /*
+         * The event that just fired is consumed, so the deadline recorded for
+         * it must not be trusted until this interrupt reprograms.  Doing this
+         * on the first loop pass keeps the entry path to one lock round trip
+         * instead of two.
+         */
+        if (first_pass)
+        {
+            base->next_deadline = 0;
+            first_pass = RT_FALSE;
+        }
+
         now = event->read_counter(event);
         timer = first_timer(base);
         if (!timer || _before(now, timer->expires))
         {
-            rt_err_t err = program_next(base);
-            if (err != RT_EOK)
-                _hrtimer_fatal(err);
+            /*
+             * program_next() publishes what it armed in next_deadline.  Once a
+             * callback has run, an unchanged head is already armed and
+             * reprogramming it here would repeat an identical timer ecall on
+             * every wakeup.  A head that changed (remote stop, re-enqueue) does
+             * not match, and an empty queue always re-arms so the shutdown path
+             * still masks a spurious event.
+             */
+            if (!timer || base->next_deadline != timer->expires)
+            {
+                rt_err_t err = program_next(base);
+                if (err != RT_EOK)
+                    _hrtimer_fatal(err);
+            }
             rt_spin_unlock_irqrestore(&base->lock, level);
             return;
         }

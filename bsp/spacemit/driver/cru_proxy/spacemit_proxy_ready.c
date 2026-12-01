@@ -59,7 +59,7 @@ static int spacemit_proxy_ready_init(void)
         }
     }
 
-    LOG_I("CRU proxy: clk/reset endpoints ready");
+    /* LOG_I("CRU proxy: clk/reset endpoints ready"); */
     return 0;
 }
 INIT_EXPORT(spacemit_proxy_ready_init, "2.1");

@@ -56,18 +56,18 @@ static void wait_for_linux_driver_ready(void)
         volatile rt_uint8_t *status =
             (volatile rt_uint8_t *)((rt_ubase_t)rsc_va + K3_RSC_VDEV_STATUS_OFF);
 
-        LOG_I("Waiting for Linux virtio driver ready...");
+        /* LOG_I("Waiting for Linux virtio driver ready..."); */
 
         while (!(*status & VIRTIO_CONFIG_STATUS_DRIVER_OK))
         {
             /* Busy wait - Linux should set this shortly after boot */
         }
 
-        LOG_I("Linux virtio driver ready (status=0x%02x)", *status);
+        /* LOG_I("Linux virtio driver ready (status=0x%02x)", *status); */
     }
     else
     {
-        LOG_W("resource table not initialized, skipping Linux wait");
+        /* LOG_W("resource table not initialized, skipping Linux wait"); */
     }
 #undef K3_RSC_VDEV_STATUS_OFF
 #endif
@@ -150,7 +150,7 @@ void rt_hw_board_init(void)
      * and allows RT-Thread to wait for Linux to be ready before enabling interrupts. */
     if (k3_openamp_early_init_from_dts("rtt-amp") == RT_EOK)
     {
-        LOG_I("OpenAMP early init done");
+        /* LOG_I("OpenAMP early init done"); */
 
         /* Wait for Linux to set virtio driver status to DRIVER_OK.
          * This ensures Linux is ready to handle interrupts before we initialize APLIC. */
@@ -158,7 +158,7 @@ void rt_hw_board_init(void)
     }
     else
     {
-        LOG_W("OpenAMP early init failed - communication may not work");
+        /* LOG_W("OpenAMP early init failed - communication may not work"); */
     }
 #endif
 
@@ -188,7 +188,7 @@ void rt_hw_board_init(void)
     rt_hw_ipi_handler_install(RT_SMP_CALL_IPI, rt_smp_call_ipi_handler);
 #endif
 
-#ifdef RT_USING_HEAP
+/* #ifdef RT_USING_HEAP
     LOG_I("heap: [0x%p - 0x%p]", RT_HW_HEAP_BEGIN, RT_HW_HEAP_END);
-#endif
+#endif */
 }

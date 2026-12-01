@@ -23,7 +23,7 @@ else:
     print('Please use GNU GCC toolchain!')
     exit(0)
 
-BUILD = 'debug'
+BUILD = 'release'
 
 if PLATFORM == 'gcc':
     # Note: toolchain is riscv64-unknown-linux-gnu- but uses musl libc
@@ -44,7 +44,8 @@ if PLATFORM == 'gcc':
     # V = vector extension
     # smaia/ssaia = Advanced Interrupt Architecture
     # zicbom = Cache Block Management Operations
-    DEVICE   = ' -mcmodel=medany -march=rv64imafdcv_zicsr_zifencei_zicbom -mabi=lp64d '
+    # zbb = Basic bit-manipulation (ctz/clz/cpop/andn/orn/...)
+    DEVICE   = ' -mcmodel=medany -march=rv64imafdcv_zbb_zicsr_zifencei_zicbom -mabi=lp64d '
     CFLAGS   = (DEVICE +
                 '-ffreestanding '
                 '-fno-common '
@@ -67,7 +68,15 @@ if PLATFORM == 'gcc':
         CFLAGS += ' -O0 -ggdb -fvar-tracking'
         AFLAGS += ' -ggdb'
     else:
-        CFLAGS += ' -O2'
+        # Release build. Keep DWARF debug info (-ggdb) so crash backtraces
+        # still resolve; it lives in the ELF only and is stripped from the
+        # objcopy'd rtthread.bin.
+        # GCC >= 12 auto-vectorizes at -O2, emitting RVV instructions into
+        # early boot code (init_bss, scheduler init, ...). _start clears
+        # sstatus.VS before entering C, so those instructions trap as
+        # illegal instructions. Keep the kernel scalar.
+        CFLAGS += ' -O2 -ggdb -fvar-tracking -fno-tree-vectorize -fno-tree-slp-vectorize'
+        AFLAGS += ' -ggdb'
 
     CXXFLAGS = CFLAGS
 

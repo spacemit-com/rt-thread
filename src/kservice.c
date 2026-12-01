@@ -1416,6 +1416,19 @@ int __rt_fls(int val)
 }
 
 #ifndef RT_USING_CPU_FFS
+#if defined(__riscv_zbb)
+/**
+ * @brief This function finds the first bit set (beginning with the least significant bit)
+ * in value and return the index of that bit.
+ *
+ * With the RISC-V Zbb extension enabled (-march=..._zbb) this lowers to a single
+ * `ctzw` instruction; without it, __builtin_ctz would expand to a libgcc call.
+ */
+int __rt_ffs(int value)
+{
+    return value ? (int)__builtin_ctz((rt_uint32_t)value) + 1 : 0;
+}
+#else
 #ifdef RT_USING_TINY_FFS
 const rt_uint8_t __lowest_bit_bitmap[] =
 {
@@ -1500,6 +1513,7 @@ int __rt_ffs(int value)
     return __lowest_bit_bitmap[(value & 0xff000000) >> 24] + 25;
 }
 #endif /* RT_USING_TINY_FFS */
+#endif /* __riscv_zbb */
 #endif /* RT_USING_CPU_FFS */
 
 #ifdef RT_DEBUGING_ASSERT

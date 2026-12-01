@@ -23,7 +23,9 @@
 struct mbox_dev
 {
     struct rt_mbox_controller parent;
-    mbox_reg_desc_t *regs;
+    /* MMIO: FIFO reads pop messages and status changes independently of the CPU.
+     * Keep every access observable, including reads whose value is discarded. */
+    volatile mbox_reg_desc_t *regs;
     int irq;
     struct rt_spinlock lock;
     rt_bool_t ap_communicate;  /* from device tree "ap-communicate" property */
@@ -34,7 +36,7 @@ struct mbox_dev
 static void spacemit_mbox_irq_handler(int irqno, void *param)
 {
     struct mbox_dev *mbox = (struct mbox_dev *)param;
-    mbox_reg_desc_t *regs = mbox->regs;
+    volatile mbox_reg_desc_t *regs = mbox->regs;
     rt_uint32_t status, msgs[SPACEMIT_NUM_CHANNELS] = {0};
     rt_uint32_t txdone_mask = 0, rxdata_mask = 0;
     rt_uint32_t j;
@@ -115,7 +117,7 @@ static void spacemit_mbox_irq_handler(int irqno, void *param)
 static rt_err_t spacemit_mbox_request(struct rt_mbox_chan *chan)
 {
     struct mbox_dev *mbox = (struct mbox_dev *)chan->ctrl;
-    mbox_reg_desc_t *regs = mbox->regs;
+    volatile mbox_reg_desc_t *regs = mbox->regs;
     rt_uint32_t channel = chan - chan->ctrl->chans;
     rt_uint32_t j;
     mbox_msg_status_t mstatus;
@@ -149,7 +151,7 @@ static rt_err_t spacemit_mbox_request(struct rt_mbox_chan *chan)
 static void spacemit_mbox_release(struct rt_mbox_chan *chan)
 {
     struct mbox_dev *mbox = (struct mbox_dev *)chan->ctrl;
-    mbox_reg_desc_t *regs = mbox->regs;
+    volatile mbox_reg_desc_t *regs = mbox->regs;
     rt_uint32_t channel = chan - chan->ctrl->chans;
     rt_uint32_t j;
     mbox_msg_status_t mstatus;
@@ -187,7 +189,7 @@ static void spacemit_mbox_release(struct rt_mbox_chan *chan)
 static rt_err_t spacemit_mbox_send(struct rt_mbox_chan *chan, const void *data)
 {
     struct mbox_dev *mbox = (struct mbox_dev *)chan->ctrl;
-    mbox_reg_desc_t *regs = mbox->regs;
+    volatile mbox_reg_desc_t *regs = mbox->regs;
     rt_uint32_t channel = chan - chan->ctrl->chans;
     rt_uint32_t j;
     rt_base_t level;
@@ -223,7 +225,7 @@ static rt_err_t spacemit_mbox_send(struct rt_mbox_chan *chan, const void *data)
 static rt_bool_t spacemit_mbox_peek(struct rt_mbox_chan *chan)
 {
     struct mbox_dev *mbox = (struct mbox_dev *)chan->ctrl;
-    mbox_reg_desc_t *regs = mbox->regs;
+    volatile mbox_reg_desc_t *regs = mbox->regs;
     rt_uint32_t channel = chan - chan->ctrl->chans;
 
     if (channel >= SPACEMIT_NUM_CHANNELS)
@@ -258,7 +260,7 @@ static rt_err_t spacemit_mbox_probe(struct rt_platform_device *pdev)
         ret = -RT_ERROR;
         goto err_free;
     }
-    mbox->regs = (mbox_reg_desc_t *)base;
+    mbox->regs = (volatile mbox_reg_desc_t *)base;
 
     /* Read ap-communicate property from device tree */
     mbox->ap_communicate = rt_dm_dev_prop_read_bool(dev, "ap-communicate");

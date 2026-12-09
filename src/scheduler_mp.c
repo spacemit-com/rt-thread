@@ -66,15 +66,136 @@ static struct rt_spinlock _mp_scheduler_lock;
         RT_ASSERT(SCHEDULER_LOCK_FLAG(percpu) == 0); \
         _fast_spin_lock(&_mp_scheduler_lock);        \
         SCHEDULER_LOCK_FLAG(percpu) = 1;             \
+        SCHEDULER_LOCAL_LOCK(percpu);                \
     } while (0)
 
 #define SCHEDULER_CONTEXT_UNLOCK(percpu)             \
     do                                               \
     {                                                \
         RT_ASSERT(SCHEDULER_LOCK_FLAG(percpu) == 1); \
+        SCHEDULER_LOCAL_UNLOCK(percpu);              \
         SCHEDULER_LOCK_FLAG(percpu) = 0;             \
         _fast_spin_unlock(&_mp_scheduler_lock);      \
     } while (0)
+
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+
+/* Defined further down, after the early helpers that use them. */
+rt_inline void _fast_spin_lock(struct rt_spinlock *lock);
+rt_inline void _fast_spin_unlock(struct rt_spinlock *lock);
+
+/*
+ * Layered scheduler locking.
+ *
+ * Two locks exist: the global `_mp_scheduler_lock` and one `local_lock` per
+ * core.  `local_lock[n]` guards core n's ready queue only.
+ *
+ * The invariant that keeps this deadlock free is simply the lock order:
+ *
+ *     _mp_scheduler_lock  ->  local_lock[n]
+ *
+ * and never the other way round.  A path that does not take the global lock
+ * takes no more than one `local_lock`, so it can never be the second half of
+ * an ABBA cycle.
+ *
+ * A ready-queue operation may use the local-only path when both hold:
+ *   1. the thread is bound to *this* core, so it only touches local state;
+ *   2. the thread hangs on no suspend list (`thread_list_node` self-linked),
+ *      so no list guarded by the global lock has to be modified.
+ * Everything else takes the global lock.  Note that condition 2 is exactly
+ * what rules out the faulting thread being skipped while it is still linked.
+ */
+#define SCHEDULER_LOCAL_LOCK(percpu)                    \
+    do                                                  \
+    {                                                   \
+        RT_ASSERT((percpu)->local_lock_flag == 0);      \
+        _fast_spin_lock(&(percpu)->local_lock);         \
+        (percpu)->local_lock_flag = 1;                  \
+    } while (0)
+
+#define SCHEDULER_LOCAL_UNLOCK(percpu)                  \
+    do                                                  \
+    {                                                   \
+        RT_ASSERT((percpu)->local_lock_flag == 1);      \
+        (percpu)->local_lock_flag = 0;                  \
+        _fast_spin_unlock(&(percpu)->local_lock);       \
+    } while (0)
+
+/* Release whichever layer this core currently holds. */
+#define SCHEDULER_RELEASE_HELD(percpu)                  \
+    do                                                  \
+    {                                                   \
+        if ((percpu)->sched_lock_flag)                  \
+            SCHEDULER_CONTEXT_UNLOCK(percpu);           \
+        else if ((percpu)->local_lock_flag)             \
+            SCHEDULER_LOCAL_UNLOCK(percpu);             \
+    } while (0)
+
+/*
+ * Every ready-queue mutation must hold that queue's local lock.  These
+ * helpers take the ready-queue lock of @p tpcpu unless this core already
+ * holds it as part of its scheduler context, so a bound insert and a
+ * cross-core insert (global -> that core's local) both obey one rule.
+ */
+rt_inline rt_bool_t _sched_rq_lock(struct rt_cpu *tpcpu)
+{
+    struct rt_cpu *self = rt_cpu_self();
+
+    if (tpcpu == self && self->local_lock_flag)
+        return RT_FALSE; /* already held as part of the scheduler context */
+
+    _fast_spin_lock(&(tpcpu->local_lock));
+    return RT_TRUE;
+}
+
+rt_inline void _sched_rq_unlock(struct rt_cpu *tpcpu, rt_bool_t taken)
+{
+    if (taken)
+        _fast_spin_unlock(&(tpcpu->local_lock));
+}
+
+/* A thread can be readied under the local lock alone. */
+#define SCHED_LOCAL_READY_PATH(thread, cpu_id)                          \
+    (RT_SCHED_CTX(thread).bind_cpu == (cpu_id) &&                       \
+     RT_SCHED_CTX(thread).thread_list_node.next ==                      \
+         &RT_SCHED_CTX(thread).thread_list_node)
+
+/*
+ * Can a wakeup stay on this core's lock?
+ *
+ * Only inside interrupt context.  There the reschedule is deferred to
+ * rt_scheduler_do_irq_switch() (rt_sched_unlock_n_resched() returns
+ * -RT_ESCHEDISR), which re-decides the lock itself.  In thread context the
+ * unlock path runs _prepare_context_switch_locked() and reads the unbound
+ * queue, which needs the global lock.
+ *
+ * Given that, the thread must be bound here and hang on no suspend list, so
+ * the insert below only touches this core's queue.
+ */
+#define SCHED_LOCAL_RESCHED_PATH(thread, cpu_id)                        \
+    (rt_atomic_load(&(rt_cpu_index(cpu_id)->irq_nest)) != 0 &&          \
+     SCHED_LOCAL_READY_PATH(thread, cpu_id))
+
+#else /* !RT_SCHED_MP_PER_CPU_LOCK */
+
+/* The global lock already covers every ready queue. */
+rt_inline rt_bool_t _sched_rq_lock(struct rt_cpu *tpcpu)
+{
+    RT_UNUSED(tpcpu);
+    return RT_FALSE;
+}
+
+rt_inline void _sched_rq_unlock(struct rt_cpu *tpcpu, rt_bool_t taken)
+{
+    RT_UNUSED(tpcpu);
+    RT_UNUSED(taken);
+}
+
+#define SCHEDULER_LOCAL_LOCK(percpu)      do { } while (0)
+#define SCHEDULER_LOCAL_UNLOCK(percpu)    do { } while (0)
+#define SCHEDULER_RELEASE_HELD(percpu)    SCHEDULER_CONTEXT_UNLOCK(percpu)
+
+#endif /* RT_SCHED_MP_PER_CPU_LOCK */
 
 #define SCHEDULER_LOCK(level)              \
     do                                     \
@@ -95,7 +216,7 @@ static struct rt_spinlock _mp_scheduler_lock;
         struct rt_cpu *_percpu;            \
         _percpu = rt_cpu_self();           \
         _curthr = _percpu->current_thread; \
-        SCHEDULER_CONTEXT_UNLOCK(_percpu); \
+        SCHEDULER_RELEASE_HELD(_percpu);   \
         SCHEDULER_EXIT_CRITICAL(_curthr);  \
         rt_hw_local_irq_enable(level);     \
     } while (0)
@@ -175,6 +296,21 @@ void rt_scheduler_switch_sethook(void (*hook)(struct rt_thread *tid))
 /**@}*/
 #endif /* RT_USING_HOOK */
 
+#if defined(RT_SCHED_MP_PER_CPU_LOCK) && defined(RT_USING_HOOK) && \
+    defined(RT_HOOK_USING_FUNC_PTR)
+/*
+ * The scheduler hooks run while the caller holds the scheduler lock.  A hook
+ * that calls back into the scheduler would nest it, which the local-only path
+ * cannot survive: it holds only this core's local lock, and taking the global
+ * lock on top of it breaks the lock order.  So the local-only path stays off
+ * while a hook is installed.
+ */
+#define SCHED_LOCAL_ONLY_SAFE()                                            \
+    (rt_scheduler_hook == RT_NULL && rt_scheduler_switch_hook == RT_NULL)
+#elif defined(RT_SCHED_MP_PER_CPU_LOCK)
+#define SCHED_LOCAL_ONLY_SAFE() 1
+#endif /* RT_SCHED_MP_PER_CPU_LOCK && RT_USING_HOOK && RT_HOOK_USING_FUNC_PTR */
+
 /**
  * @addtogroup group_thread_management
  *
@@ -235,12 +371,33 @@ rt_inline rt_base_t _get_local_highest_ready_prio(struct rt_cpu* pcpu)
 
 /*
  * get the highest priority thread in ready queue
+ *
+ * `local_only` restricts the search to this core's ready queue.  The caller
+ * must hold this core's local lock, and must not be able to see the unbound
+ * queue; it is used by the local-only wakeup path.
  */
-static struct rt_thread* _scheduler_get_highest_priority_thread(rt_ubase_t *highest_prio)
+static struct rt_thread* _scheduler_get_highest_priority_thread(rt_ubase_t *highest_prio
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                                , rt_bool_t local_only
+#endif
+                                                                )
 {
     struct rt_thread *highest_priority_thread;
     rt_ubase_t highest_ready_priority, local_highest_ready_priority;
     struct rt_cpu* pcpu = rt_cpu_self();
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    if (local_only)
+    {
+        local_highest_ready_priority = _get_local_highest_ready_prio(pcpu);
+        *highest_prio = local_highest_ready_priority;
+        highest_priority_thread = local_highest_ready_priority != -1 ?
+            RT_THREAD_LIST_NODE_ENTRY(
+                pcpu->priority_table[local_highest_ready_priority].next) : RT_NULL;
+        RT_ASSERT(!highest_priority_thread ||
+                  rt_object_get_type(&highest_priority_thread->parent) == RT_Object_Class_Thread);
+        return highest_priority_thread;
+    }
+#endif
 
     highest_ready_priority = _get_global_highest_ready_prio();
     local_highest_ready_priority = _get_local_highest_ready_prio(pcpu);
@@ -330,9 +487,9 @@ static void _sched_insert_thread_locked(struct rt_thread *thread)
          * priority, since it cannot be preempted by this thread.  This narrows
          * the global-broadcast reschedule IPI from "all other cores" to "cores
          * running at a lower priority than the readied thread".  The
-         * per-CPU current_priority read is unsynchronized; a stale value can
-         * only send a spurious IPI (the tick/timer wakeups still re-check
-         * locally), never lose a wakeup, so no extra lock is needed. */
+         * per-CPU current_priority is read atomically here, but not under
+         * that core's lock; a stale value can only send a spurious IPI (the
+         * tick/timer wakeups still re-check locally), never lose a wakeup. */
         {
             rt_uint32_t target_mask = 0;
             int i;
@@ -340,8 +497,8 @@ static void _sched_insert_thread_locked(struct rt_thread *thread)
             {
                 if (i == cpu_id)
                     continue;
-                if (rt_cpu_index(i)->current_priority >
-                    RT_SCHED_PRIV(thread).current_priority)
+                if (rt_atomic_load(&rt_cpu_index(i)->current_priority) >
+                    (rt_atomic_t)RT_SCHED_PRIV(thread).current_priority)
                 {
                     target_mask |= (1U << i);
                 }
@@ -354,6 +511,9 @@ static void _sched_insert_thread_locked(struct rt_thread *thread)
     else
     {
         struct rt_cpu *pcpu = rt_cpu_index(bind_cpu);
+        rt_bool_t rq_taken;
+
+        rq_taken = _sched_rq_lock(pcpu);
 
 #if RT_THREAD_PRIORITY_MAX > 32
         pcpu->ready_table[RT_SCHED_PRIV(thread).number] |= RT_SCHED_PRIV(thread).high_mask;
@@ -363,15 +523,17 @@ static void _sched_insert_thread_locked(struct rt_thread *thread)
         /* there is no time slices left(YIELD), inserting thread before ready list*/
         if((RT_SCHED_CTX(thread).stat & RT_THREAD_STAT_YIELD_MASK) != 0)
         {
-            rt_list_insert_before(&(rt_cpu_index(bind_cpu)->priority_table[RT_SCHED_PRIV(thread).current_priority]),
+            rt_list_insert_before(&(pcpu->priority_table[RT_SCHED_PRIV(thread).current_priority]),
                                   &RT_THREAD_LIST_NODE(thread));
         }
         /* there are some time slices left, inserting thread after ready list to schedule it firstly at next time*/
         else
         {
-            rt_list_insert_after(&(rt_cpu_index(bind_cpu)->priority_table[RT_SCHED_PRIV(thread).current_priority]),
+            rt_list_insert_after(&(pcpu->priority_table[RT_SCHED_PRIV(thread).current_priority]),
                                  &RT_THREAD_LIST_NODE(thread));
         }
+
+        _sched_rq_unlock(pcpu, rq_taken);
 
         if (cpu_id != bind_cpu)
         {
@@ -412,6 +574,9 @@ static void _sched_remove_thread_locked(struct rt_thread *thread)
     else
     {
         struct rt_cpu *pcpu = rt_cpu_index(RT_SCHED_CTX(thread).bind_cpu);
+        rt_bool_t rq_taken;
+
+        rq_taken = _sched_rq_lock(pcpu);
 
         if (rt_list_isempty(&(pcpu->priority_table[RT_SCHED_PRIV(thread).current_priority])))
         {
@@ -425,6 +590,8 @@ static void _sched_remove_thread_locked(struct rt_thread *thread)
             pcpu->priority_group &= ~RT_SCHED_PRIV(thread).number_mask;
 #endif /* RT_THREAD_PRIORITY_MAX > 32 */
         }
+
+        _sched_rq_unlock(pcpu, rq_taken);
     }
 }
 
@@ -472,7 +639,12 @@ void rt_system_scheduler_init(void)
         }
 
         pcpu->irq_switch_flag = 0;
-        pcpu->current_priority = RT_THREAD_PRIORITY_MAX - 1;
+        pcpu->sched_lock_flag = 0;
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+        pcpu->local_lock_flag = 0;
+        rt_spin_lock_init(&(pcpu->local_lock));
+#endif /* RT_SCHED_MP_PER_CPU_LOCK */
+        rt_atomic_store(&pcpu->current_priority, RT_THREAD_PRIORITY_MAX - 1);
         pcpu->current_thread = RT_NULL;
         pcpu->priority_group = 0;
 
@@ -536,7 +708,11 @@ void rt_system_scheduler_start(void)
     _fast_spin_lock(&_mp_scheduler_lock);
 
     /* get the thread scheduling to */
-    to_thread = _scheduler_get_highest_priority_thread(&highest_ready_priority);
+    to_thread = _scheduler_get_highest_priority_thread(&highest_ready_priority
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                      , RT_FALSE
+#endif
+                                                      );
     RT_ASSERT(to_thread);
 
     /* to_thread is picked to running on current core, so remove it from ready queue */
@@ -597,6 +773,43 @@ rt_err_t rt_sched_lock(rt_sched_lock_level_t *plvl)
     return RT_EOK;
 }
 
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+/**
+ * @brief Lock the scheduler for readying one specific thread
+ *
+ * @note Takes only this core's local lock when @p thread can be readied and
+ *       rescheduled entirely on this core (see SCHED_LOCAL_RESCHED_PATH).
+ *       Otherwise it degrades to the global lock, in the same order every
+ *       other path uses: global first, local never on top of it implicitly.
+ *
+ * @note Must be paired with rt_sched_unlock_n_resched(); both consult
+ *       local_lock_flag to release the layer that was actually taken.
+ */
+rt_err_t rt_sched_lock_thread(rt_sched_lock_level_t *plvl, rt_thread_t thread)
+{
+    rt_base_t level;
+    struct rt_cpu *pcpu;
+    int cpu_id;
+
+    if (!plvl)
+        return -RT_EINVAL;
+
+    level = rt_hw_local_irq_disable();
+    cpu_id = rt_hw_cpu_id();
+    pcpu = rt_cpu_index(cpu_id);
+
+    if (thread && SCHED_LOCAL_RESCHED_PATH(thread, cpu_id))
+        SCHEDULER_LOCAL_LOCK(pcpu);
+    else
+        SCHEDULER_CONTEXT_LOCK(pcpu);
+
+    SCHEDULER_ENTER_CRITICAL(pcpu->current_thread);
+    *plvl = level;
+
+    return RT_EOK;
+}
+#endif /* RT_SCHED_MP_PER_CPU_LOCK */
+
 /**
  * @brief Unlock the scheduler and restore the interrupt level
  *
@@ -633,9 +846,36 @@ rt_bool_t rt_sched_is_locked(void)
     pcpu = rt_cpu_self();
 
     /* get lock stat which is a boolean value */
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    rc = pcpu->sched_lock_flag || pcpu->local_lock_flag;
+#else
     rc = pcpu->sched_lock_flag;
+#endif
 
     rt_hw_local_irq_enable(level);
+    return rc;
+}
+
+/**
+ * @brief Check whether the caller holds the scheduler context lock
+ *
+ * Unlike rt_sched_is_locked(), this does not accept a per-CPU ready-queue
+ * lock.  It is the correct check for code that touches structures shared by
+ * all cores: the global ready queue, the suspend lists, thread migrations.
+ *
+ * @return rt_bool_t Returns RT_TRUE if the context lock is held.
+ */
+rt_bool_t rt_sched_is_context_locked(void)
+{
+    rt_bool_t rc;
+    rt_base_t level;
+    struct rt_cpu *pcpu;
+
+    level = rt_hw_local_irq_disable();
+    pcpu = rt_cpu_self();
+    rc = pcpu->sched_lock_flag;
+    rt_hw_local_irq_enable(level);
+
     return rc;
 }
 
@@ -647,19 +887,52 @@ rt_bool_t rt_sched_is_locked(void)
  */
 static rt_thread_t _prepare_context_switch_locked(int cpu_id,
                                                   struct rt_cpu *pcpu,
-                                                  rt_thread_t current_thread)
+                                                  rt_thread_t current_thread
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                  , rt_bool_t local_only
+#endif
+                                                  )
 {
     rt_thread_t to_thread = RT_NULL;
     rt_ubase_t highest_ready_priority;
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    rt_bool_t any_ready = local_only ? (pcpu->priority_group != 0)
+                                     : (rt_thread_ready_priority_group != 0 ||
+                                        pcpu->priority_group != 0);
+#else
+    rt_bool_t any_ready = (rt_thread_ready_priority_group != 0 ||
+                           pcpu->priority_group != 0);
+#endif
 
     /* quickly check if any other ready threads queuing */
-    if (rt_thread_ready_priority_group != 0 || pcpu->priority_group != 0)
+    if (any_ready)
     {
         /* pick the highest ready thread */
-        to_thread = _scheduler_get_highest_priority_thread(&highest_ready_priority);
+        to_thread = _scheduler_get_highest_priority_thread(&highest_ready_priority
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                           , local_only
+#endif
+                                                           );
 
         /* detach current thread from percpu scheduling context */
         RT_SCHED_CTX(current_thread).oncpu = RT_CPU_DETACHED;
+
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+        /*
+         * Local-only callers only get here when the outgoing thread is bound
+         * to this core, so the insert below takes the bound path and touches
+         * nothing guarded by the global lock.  If that ever stops holding,
+         * the insert would need the global lock while only the local one is
+         * held, which is exactly the ordering this design forbids.
+         */
+        if (local_only)
+        {
+            RT_ASSERT(RT_SCHED_CTX(current_thread).bind_cpu == cpu_id);
+            /* the hooks below run under whatever lock the caller took, so a
+             * caller holding only the local lock must not reach them */
+            RT_ASSERT(SCHED_LOCAL_ONLY_SAFE());
+        }
+#endif
 
         /* check if current thread should be put to ready queue, or scheduling again */
         if ((RT_SCHED_CTX(current_thread).stat & RT_THREAD_STAT_MASK) == RT_THREAD_RUNNING)
@@ -708,7 +981,7 @@ static rt_thread_t _prepare_context_switch_locked(int cpu_id,
         /* check if context switch is required */
         if (to_thread != current_thread)
         {
-            pcpu->current_priority = (rt_uint8_t)highest_ready_priority;
+            rt_atomic_store(&pcpu->current_priority, highest_ready_priority);
 
             RT_OBJECT_HOOK_CALL(rt_scheduler_hook, (current_thread, to_thread));
 
@@ -773,11 +1046,26 @@ static void _sched_thread_preprocess_signal(struct rt_thread *current_thread)
  *            * Clears the pending flag
  *            * Unlocks the scheduler
  *            * Calls signal handler to process the signals
- *          - If no signals pending, simply unlocks the scheduler
+ *          - If no signals pending, returns without touching the scheduler lock
  */
 static void _sched_thread_process_signal(struct rt_thread *current_thread)
 {
     rt_base_t level;
+
+    /**
+     * Fast path: with no signal pending the body below would only take and
+     * release the global scheduler context lock without doing anything, which
+     * is the common case for a thread that never uses signals.
+     *
+     * This does not lose a signal: the body itself also only acts when this
+     * same bit is set, so nothing is skipped that the locked version would
+     * have performed. A signal latched right after the check is handled by
+     * the rt_schedule() that _signal_deliver() issues after setting the flag,
+     * which re-enters here and observes it.
+     */
+    if (!(RT_SCHED_CTX(current_thread).stat & RT_THREAD_STAT_SIGNAL_PENDING))
+        return;
+
     SCHEDULER_LOCK(level);
 
     /* check stat of thread for signal */
@@ -800,12 +1088,16 @@ static void _sched_thread_process_signal(struct rt_thread *current_thread)
     /* lock is released above */
 }
 
-#define SCHED_THREAD_PREPROCESS_SIGNAL(pcpu, curthr)    \
-    do                                            \
-    {                                             \
-        SCHEDULER_CONTEXT_LOCK(pcpu);   \
-        _sched_thread_preprocess_signal(curthr);  \
-        SCHEDULER_CONTEXT_UNLOCK(pcpu); \
+#define SCHED_THREAD_PREPROCESS_SIGNAL(pcpu, curthr)                    \
+    do                                                                  \
+    {                                                                   \
+        /* Skip the context lock entirely when no signal is pending. */ \
+        if (RT_SCHED_CTX(curthr).stat & RT_THREAD_STAT_SIGNAL_PENDING)  \
+        {                                                               \
+            SCHEDULER_CONTEXT_LOCK(pcpu);                               \
+            _sched_thread_preprocess_signal(curthr);                    \
+            SCHEDULER_CONTEXT_UNLOCK(pcpu);                             \
+        }                                                               \
     } while (0)
 #define SCHED_THREAD_PREPROCESS_SIGNAL_LOCKED(curthr) \
     _sched_thread_preprocess_signal(curthr)
@@ -856,7 +1148,7 @@ rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level)
     if (!current_thread)
     {
         /* scheduler is unavailable yet */
-        SCHEDULER_CONTEXT_UNLOCK(pcpu);
+        SCHEDULER_RELEASE_HELD(pcpu);
         SCHEDULER_EXIT_CRITICAL(current_thread);
         rt_hw_local_irq_enable(level);
         return -RT_EBUSY;
@@ -866,7 +1158,7 @@ rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level)
     if (rt_atomic_load(&(pcpu->irq_nest)))
     {
         pcpu->irq_switch_flag = 1;
-        SCHEDULER_CONTEXT_UNLOCK(pcpu);
+        SCHEDULER_RELEASE_HELD(pcpu);
         SCHEDULER_EXIT_CRITICAL(current_thread);
         rt_hw_local_irq_enable(level);
         return -RT_ESCHEDISR;
@@ -879,7 +1171,7 @@ rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level)
     if (RT_SCHED_CTX(current_thread).critical_lock_nest > 1)
     {
         /* leaving critical region of global context since we can't schedule */
-        SCHEDULER_CONTEXT_UNLOCK(pcpu);
+        SCHEDULER_RELEASE_HELD(pcpu);
 
         SET_CRITICAL_SWITCH_FLAG(pcpu, current_thread);
         error = -RT_ESCHEDLOCKED;
@@ -888,11 +1180,24 @@ rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level)
     }
     else
     {
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+        /*
+         * Reaching the pick below means this is a thread-context reschedule,
+         * which reads the unbound queue.  A local-only wakeup never gets
+         * here: it happens with irq_nest != 0 and returned at -RT_ESCHEDISR
+         * above.  So the global lock must be held at this point.
+         */
+        RT_ASSERT(pcpu->sched_lock_flag);
+#endif
         /* flush critical switch flag since a scheduling is done */
         CLR_CRITICAL_SWITCH_FLAG(pcpu, current_thread);
 
         /* pick the highest runnable thread, and pass the control to it */
-        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread);
+        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                   , RT_FALSE
+#endif
+                                                   );
         if (to_thread)
         {
             /* switch to new thread */
@@ -908,7 +1213,7 @@ rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level)
         }
         else
         {
-            SCHEDULER_CONTEXT_UNLOCK(pcpu);
+            SCHEDULER_RELEASE_HELD(pcpu);
             SCHEDULER_EXIT_CRITICAL(current_thread);
         }
     }
@@ -993,7 +1298,11 @@ void rt_schedule(void)
         SCHEDULER_CONTEXT_LOCK(pcpu);
 
         /* pick the highest runnable thread, and pass the control to it */
-        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread);
+        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                   , RT_FALSE
+#endif
+                                                   );
 
         if (to_thread)
         {
@@ -1010,7 +1319,7 @@ void rt_schedule(void)
         else
         {
             /* current thread continue to take the core */
-            SCHEDULER_CONTEXT_UNLOCK(pcpu);
+            SCHEDULER_RELEASE_HELD(pcpu);
             SCHEDULER_EXIT_CRITICAL(current_thread);
         }
     }
@@ -1043,6 +1352,9 @@ void rt_scheduler_do_irq_switch(void *context)
     struct rt_cpu    *pcpu;
     struct rt_thread *to_thread;
     struct rt_thread *current_thread;
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    rt_bool_t        irq_local_only = RT_FALSE;
+#endif
 
     level = rt_hw_local_irq_disable();
 
@@ -1076,10 +1388,43 @@ void rt_scheduler_do_irq_switch(void *context)
         CLR_CRITICAL_SWITCH_FLAG(pcpu, current_thread);
         pcpu->irq_switch_flag = 0;
 
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+        /*
+         * Stay on the local lock when the reschedule cannot need the unbound
+         * queue: the outgoing thread is bound to this core, so putting it
+         * back uses this core's queue, and no unbound thread is ready.  The
+         * ready group is a single word, so that probe needs no lock.
+         *
+         * A waker that makes an unbound thread ready just after the probe
+         * cannot lose the wakeup: it looks at this core's ready queue under
+         * the global lock and sends this core a reschedule IPI, which brings
+         * us back through this function.
+         *
+         * The pick below runs the scheduler hooks, which must not be able to
+         * re-enter the scheduler on top of a lock held in the "wrong" order,
+         * so an installed hook keeps us on the global lock.
+         */
+        if (RT_SCHED_CTX(current_thread).bind_cpu == cpu_id &&
+            rt_thread_ready_priority_group == 0 &&
+            SCHED_LOCAL_ONLY_SAFE())
+        {
+            irq_local_only = RT_TRUE;
+            SCHEDULER_LOCAL_LOCK(pcpu);
+        }
+        else
+        {
+            SCHEDULER_CONTEXT_LOCK(pcpu);
+        }
+#else
         SCHEDULER_CONTEXT_LOCK(pcpu);
+#endif
 
         /* pick the highest runnable thread, and pass the control to it */
-        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread);
+        to_thread = _prepare_context_switch_locked(cpu_id, pcpu, current_thread
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+                                                   , irq_local_only
+#endif
+                                                   );
         if (to_thread)
         {
             LOG_D("[cpu#%d] IRQ switch to priority#%d "
@@ -1095,7 +1440,7 @@ void rt_scheduler_do_irq_switch(void *context)
         else
         {
             /* current thread continue to take the core */
-            SCHEDULER_CONTEXT_UNLOCK(pcpu);
+            SCHEDULER_RELEASE_HELD(pcpu);
             SCHEDULER_EXIT_CRITICAL(current_thread);
         }
     }
@@ -1254,7 +1599,7 @@ void rt_sched_post_ctx_switch(struct rt_thread *thread)
 
         /* release the scheduler lock since we are done with critical region */
         RT_SCHED_CTX(from_thread).critical_lock_nest = 0;
-        SCHEDULER_CONTEXT_UNLOCK(pcpu);
+        SCHEDULER_RELEASE_HELD(pcpu);
     }
     /* safe to access since irq is masked out */
     pcpu->current_thread = thread;

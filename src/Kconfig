@@ -83,6 +83,22 @@ config RT_CPUS_NR
     help
         Number of CPUs in the system
 
+config RT_SCHED_MP_PER_CPU_LOCK
+    bool "Use per-CPU scheduler ready-queue locks (SMP)"
+    depends on RT_USING_SMP
+    default n
+    help
+        Split the single global scheduler lock into a global lock plus one
+        ready-queue lock per CPU.
+
+        The global lock keeps guarding the unbound ready queue, the suspend
+        lists and thread state migrations.  A thread bound to the local core
+        can be readied with only that core's lock, so wakeups that happen on
+        four cores at the same time no longer serialize behind one ticket lock.
+
+        Lock order is always global -> per-CPU.  Disabled by default; when
+        disabled the scheduler behaves exactly as before.
+
 config RT_ALIGN_SIZE
     int "Alignment size for CPU architecture data access"
     default 8

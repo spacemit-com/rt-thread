@@ -1120,7 +1120,11 @@ rt_err_t rt_thread_resume(rt_thread_t thread)
 
     LOG_D("thread resume: %s", thread->parent.name);
 
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    rt_sched_lock_thread(&slvl, thread);
+#else
     rt_sched_lock(&slvl);
+#endif
 
     error = rt_sched_thread_ready(thread);
 

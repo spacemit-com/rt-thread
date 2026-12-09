@@ -695,11 +695,17 @@ struct rt_cpu
 
         rt_uint8_t              irq_switch_flag:1;
         rt_uint8_t              sched_lock_flag:1;
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+        /* This core's local_lock is held on behalf of the scheduler.  Set
+         * instead of sched_lock_flag when the global lock was not needed. */
+        rt_uint8_t              local_lock_flag:1;
+#endif /* RT_SCHED_MP_PER_CPU_LOCK */
 #ifndef ARCH_USING_HW_THREAD_SELF
         rt_uint8_t              critical_switch_flag:1;
 #endif /* ARCH_USING_HW_THREAD_SELF */
 
-        rt_uint8_t              current_priority;
+        /* read cross-core when deciding which cores get a reschedule IPI */
+        rt_atomic_t             current_priority;
         rt_list_t               priority_table[RT_THREAD_PRIORITY_MAX];
     #if RT_THREAD_PRIORITY_MAX > 32
         rt_uint32_t             priority_group;
@@ -714,6 +720,17 @@ struct rt_cpu
     struct rt_thread            *idle_thread;
     rt_atomic_t                 irq_nest;
 
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+    /**
+     * Ready-queue lock for this core.  It guards this core's
+     * priority_table/priority_group/ready_table.
+     *
+     * Lock order is strictly `_mp_scheduler_lock` -> `local_lock`, never the
+     * reverse.  A thread bound to this core can be readied without taking the
+     * global lock at all; every other path takes the global lock first.
+     */
+    struct rt_spinlock          local_lock;
+#endif /* RT_SCHED_MP_PER_CPU_LOCK */
 #ifdef RT_USING_SMART
     struct rt_spinlock          spinlock;
 #endif /* RT_USING_SMART */

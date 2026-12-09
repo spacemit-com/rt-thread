@@ -93,16 +93,44 @@ rt_err_t rt_sched_lock(rt_sched_lock_level_t *plvl);
 rt_err_t rt_sched_unlock(rt_sched_lock_level_t level);
 rt_err_t rt_sched_unlock_n_resched(rt_sched_lock_level_t level);
 
+#ifdef RT_SCHED_MP_PER_CPU_LOCK
+/* Ready one specific thread; local lock only when it stays on this core. */
+rt_err_t rt_sched_lock_thread(rt_sched_lock_level_t *plvl, struct rt_thread *thread);
+#endif
+
 rt_bool_t rt_sched_is_locked(void);
+
+#ifdef RT_USING_SMP
+rt_bool_t rt_sched_is_context_locked(void);
+#endif
 
 #ifdef RT_USING_SMP
 #define RT_SCHED_DEBUG_IS_LOCKED do { RT_ASSERT(rt_sched_is_locked()); } while (0)
 #define RT_SCHED_DEBUG_IS_UNLOCKED do { RT_ASSERT(!rt_sched_is_locked()); } while (0)
 
+/**
+ * Removing a thread from a suspend list needs the context lock, with one
+ * exception: a node linked to itself sits on no list, so nothing shared has
+ * to be touched.  That is exactly the case the per-CPU local-only ready path
+ * may handle while holding only this core's local lock.
+ *
+ * rt_sched_is_locked() cannot be used here because it also accepts the
+ * per-CPU ready-queue lock; rt_sched_is_context_locked() checks the global
+ * lock alone.
+ */
+#define RT_SCHED_DEBUG_IS_SUSPEND_LIST_SAFE(thread)                        \
+    do                                                                     \
+    {                                                                      \
+        RT_ASSERT(rt_sched_is_context_locked() ||                          \
+                  RT_THREAD_LIST_NODE(thread).next ==                      \
+                      &RT_THREAD_LIST_NODE(thread));                       \
+    } while (0)
+
 #else /* !RT_USING_SMP */
 
 #define RT_SCHED_DEBUG_IS_LOCKED
 #define RT_SCHED_DEBUG_IS_UNLOCKED
+#define RT_SCHED_DEBUG_IS_SUSPEND_LIST_SAFE(thread)
 #endif /* RT_USING_SMP */
 
 /**

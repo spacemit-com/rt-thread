@@ -259,6 +259,7 @@ rt_err_t rt_sched_thread_ready(struct rt_thread *thread)
         if (!error)
         {
             /* remove from suspend list */
+            RT_SCHED_DEBUG_IS_SUSPEND_LIST_SAFE(thread);
             rt_list_remove(&RT_THREAD_LIST_NODE(thread));
 
 #ifdef RT_USING_SMART
